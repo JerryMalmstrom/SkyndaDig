@@ -20,13 +20,36 @@ const MELODIES: Record<GameEvent['type'], { wave: Wave; notes: Note[] }> = {
 
 const VOLUME = 0.12;
 
+/** Dokumentet, eller något som liknar det, som berättar när sidan syns igen. */
+export interface VisibilitySource {
+  readonly hidden: boolean;
+  addEventListener(type: 'visibilitychange', listener: () => void): void;
+}
+
 /** Enkla ljudeffekter som skapas i kod med Web Audio. Inga ljudfiler behövs. */
 export class Sfx {
   enabled = true;
   private context: AudioContext | null = null;
 
-  /** Webbläsare tillåter ljud först efter ett klick. Anropa från en klickhanterare. */
-  unlock(): void {
+  /**
+   * @param doc Dokumentet som säger till när sidan syns igen. Utelämnas det används
+   *   webbläsarens dokument om det finns (i testerna, som körs utan webbläsare, finns inget).
+   */
+  constructor(
+    doc: VisibilitySource | undefined = typeof document === 'undefined' ? undefined : document,
+  ) {
+    // Webbläsaren pausar ljudet när fliken göms eller telefonen låses.
+    // Väck det när sidan syns igen.
+    doc?.addEventListener('visibilitychange', () => {
+      if (!doc.hidden) void this.resume();
+    });
+  }
+
+  /**
+   * Webbläsare tillåter ljud först efter ett klick. Anropa från en klickhanterare.
+   * Löftet löser ut när ljudet har väckts, eller direkt om det inte går.
+   */
+  unlock(): Promise<void> {
     if (this.context === null) {
       try {
         this.context = new AudioContext();
@@ -34,12 +57,18 @@ export class Sfx {
         this.context = null;
       }
     }
-    void this.context?.resume();
+    return this.resume();
   }
 
   play(events: readonly GameEvent[]): void {
     const context = this.context;
-    if (!this.enabled || context === null) return;
+    if (!this.enabled || context === null || events.length === 0) return;
+    // Medan ljudet är pausat står dess klocka still. Toner som läggs in då spelas alla på en
+    // gång när det väcks. Hoppa över dem och försök väcka ljudet i stället.
+    if (context.state !== 'running') {
+      void this.resume();
+      return;
+    }
     for (const event of events) {
       const melody = MELODIES[event.type];
       for (const [frequency, start, duration] of melody.notes) {
@@ -54,6 +83,16 @@ export class Sfx {
         oscillator.start(begin);
         oscillator.stop(begin + duration + 0.02);
       }
+    }
+  }
+
+  private async resume(): Promise<void> {
+    const context = this.context;
+    if (context === null || context.state === 'running') return;
+    try {
+      await context.resume();
+    } catch {
+      // Får ljudet inte startas spelar vi vidare utan ljud.
     }
   }
 }
