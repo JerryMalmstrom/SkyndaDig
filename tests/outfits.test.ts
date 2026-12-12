@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Direction } from '../src/sim/direction';
+import { miniProgress } from '../src/sim/minigames';
 import {
   BODY_PARTS,
   CORE_PARTS,
@@ -164,5 +166,29 @@ describe('klä på sig', () => {
     expect(underTowel.colors.thigh).toBe(TOWEL);
     expect(DRESS_STEPS.trousers).toBeLessThan(DRESS_STEPS.hoodie);
     expect(DRESS_STEPS.hoodie).toBeLessThan(DRESS_STEPS.shoes);
+  });
+
+  it('plaggen kommer på när respektive rad i momentet är klar: byxor, tröja, skor', () => {
+    expect(DRESS_STEPS).toEqual({ trousers: 1 / 3, hoodie: 2 / 3, shoes: 1 });
+    const rows: Direction[][] = [
+      ['left', 'up', 'right'],
+      ['down', 'left', 'up'],
+      ['right', 'down', 'left'],
+    ];
+    const at = (row: number, index: number): number => miniProgress({ kind: 'sequence', rows, row, index });
+    const dressed = (row: number, index: number) => dressLook('towel', at(row, index), PALETTE);
+
+    // Sista pilen i rad 1 saknas: inga byxor. Rad 1 klar: byxor, men handduken sitter kvar.
+    expect(dressed(0, 2).colors.shin).not.toBe(JEANS);
+    expect(dressed(1, 0).colors.shin).toBe(JEANS);
+    expect(dressed(1, 0).show.towel).toBe(true);
+    // Rad 2 klar: tröjan på och handduken av, i samma steg.
+    expect(dressed(1, 2).show.towel).toBe(true);
+    expect(dressed(1, 2).colors.torso).not.toBe(PALETTE.hoodie);
+    expect(dressed(2, 0).show.towel).toBe(false);
+    expect(dressed(2, 0).colors.torso).toBe(PALETTE.hoodie);
+    // Rad 3 klar: helt påklädd.
+    expect(dressed(2, 2)).not.toEqual(lookFor('clothes', PALETTE));
+    expect(dressed(3, 0)).toEqual(lookFor('clothes', PALETTE));
   });
 });

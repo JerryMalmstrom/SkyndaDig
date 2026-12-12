@@ -37,6 +37,9 @@ const SEATED: ReadonlyArray<{ x: number; north: boolean; outfit: Outfit; jersey:
 ];
 
 /** Ritar spelets tillstånd i 3D. Läser bara simuleringen, ändrar den aldrig. */
+/** Duschens temperatur (0–1) under vilken det är så kallt att båset skakar: kallaste femtedelen. */
+export const COLD_LEVEL = 0.2;
+
 export class GameView {
   private readonly room: RoomView;
   private readonly player: CharacterView;
@@ -209,8 +212,10 @@ export class GameView {
       view.splash.children.forEach((drop) => {
         drop.position.y = 2.25 + Math.abs(Math.sin(time * 7 + (drop.userData.phase as number))) * 0.3;
       });
-      // Kallt vatten: spelarens bås skakar till och stänket blir blått.
-      const cold = p.inBooth === i && state.showers.coldLeft > 0;
+      // Kallt vatten: spelarens bås skakar och stänket blir blått så länge temperaturen
+      // ligger i mätarens kalla ände, t.ex. efter att kallvattnet har slagit till.
+      const mini = state.action.mini;
+      const cold = p.inBooth === i && mini?.kind === 'balance' && mini.level < COLD_LEVEL;
       view.splashMaterial.color.setHex(cold ? SPLASH_COLD : SPLASH_WARM);
       view.group.position.x = cold ? Math.sin(time * 45) * 0.025 : 0;
     });

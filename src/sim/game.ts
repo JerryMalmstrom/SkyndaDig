@@ -1,6 +1,18 @@
 import { CONFIG } from '../config';
+import { directionOf, pressedDirection, type Direction } from './direction';
 import { dist } from './geometry';
 import { BAG, BOOTH_STATIONS, DOOR, HIDING_SPOTS, SPOT, TRUNK } from './layout';
+import {
+  chill,
+  createAlternate,
+  createBalance,
+  createSequence,
+  createTiming,
+  miniProgress,
+  updateMini,
+  type MiniEvent,
+  type MiniState,
+} from './minigames';
 import { initChatty, updateChatty, type ChattyState } from './obstacles/chatty';
 import { initParent, parentBlocksDoor, updateParent, type ParentState } from './obstacles/parent';
 import { initPuddles, onPuddle, type PuddlesState } from './obstacles/puddles';
@@ -17,15 +29,8 @@ import { initSock, searchSpot, type SockState } from './obstacles/sock';
 import { createPlayer, movePlayer, stunPlayer, tickStun, type PlayerState } from './player';
 import { createRng, type Rng } from './rng';
 import type { RoundStats } from './scoring';
-import {
-  canStartTask,
-  createTasks,
-  TASK_LABELS,
-  taskDuration,
-  type TaskId,
-  type TaskState,
-} from './tasks';
-import type { InputState, Vec2 } from './types';
+import { canStartTask, createTasks, TASK_LABELS, type TaskId, type TaskState } from './tasks';
+import { NO_INPUT, type InputState, type Vec2 } from './types';
 
 export type Phase = 'menu' | 'playing' | 'won' | 'lost';
 
@@ -43,14 +48,24 @@ export type GameEvent =
   | { type: 'sockFound' }
   | { type: 'searchedEmpty'; line: string }
   | { type: 'won' }
-  | { type: 'lost' };
+  | { type: 'lost' }
+  // Momenten: ett tryck som räknades, en träff (eller en klar rad) och en miss (eller fel pil).
+  | { type: 'miniStep' }
+  | { type: 'miniHit' }
+  | { type: 'miniMiss' };
 
-/** Det spelaren håller på med just nu (håller in handlingsknappen). */
+/**
+ * Det spelaren håller på med just nu (håller in handlingsknappen).
+ * För moment är `duration` 1 och `progress` momentets framsteg, så att `progress / duration`
+ * betyder samma sak som för uppgifterna där man bara håller in.
+ */
 export interface ActionState {
   key: string | null;
   label: string;
   progress: number;
   duration: number;
+  /** Momentet som pågår, eller null för "håll in". */
+  mini: MiniState | null;
 }
 
 export interface GameState {
@@ -69,12 +84,27 @@ export interface GameState {
   slips: number;
   parentCaught: number;
   slipImmune: number;
+  /**
+   * Pilarna i Klä på dig: en rad var för byxor, tröja och skor. Dras en gång per runda ur
+   * rundans frö, så att de är desamma om momentet avbryts och börjas om.
+   */
+  dressRows: readonly (readonly Direction[])[];
   /** Det som hände under den senaste uppdateringen. Töms varje bild. */
   events: GameEvent[];
 }
 
 const SPOT_TASKS: readonly TaskId[] = ['undress', 'dry', 'dress', 'grabBag'];
-const IDLE_ACTION: ActionState = { key: null, label: '', progress: 0, duration: 0 };
+const IDLE_ACTION: ActionState = { key: null, label: '', progress: 0, duration: 0, mini: null };
+
+const MINI_EVENTS: Record<MiniEvent, GameEvent> = {
+  step: { type: 'miniStep' },
+  hit: { type: 'miniHit' },
+  miss: { type: 'miniMiss' },
+};
+
+// Bara duschens moment drar slump, och det gör det ur båsets egen generator. De andra
+// momenten får den här, som ingen läser.
+const UNUSED_RNG = createRng(0);
 
 export function targetKey(target: ActionTarget): string {
   return target.kind === 'task'
@@ -132,6 +162,37 @@ export function findAction(s: GameState): ActionTarget | null {
   return best;
 }
 
+/**
+ * Momentet som hör till det spelaren kan göra, eller null för "håll in".
+ * Duschens glidning dras ur båsets egen slump, och pilarna i Klä på dig är rundans.
+ */
+export function miniFor(target: ActionTarget, s: GameState): MiniState | null {
+  if (target.kind !== 'task') return null;
+  const c = CONFIG.minigames;
+  switch (target.task) {
+    case 'undress':
+      return createAlternate('horizontal', c.undressPresses);
+    case 'packTrunk':
+      return createTiming();
+    case 'shower':
+      return target.booth === null ? null : createBalance(s.showers.booths[target.booth].rng);
+    case 'dry':
+      return createAlternate('vertical', s.tasks.towel ? c.dryPressesWithTowel : c.dryPressesWithoutTowel);
+    case 'dress':
+      return { kind: 'sequence', rows: s.dressRows, row: 0, index: 0 };
+    case 'towel':
+    case 'grabBag':
+    case 'exit':
+      return null;
+  }
+}
+
+/** Sekunderna som knappen ska hållas in för det som inte är ett moment. */
+function holdSeconds(target: ActionTarget): number {
+  if (target.kind === 'search') return CONFIG.sock.searchSeconds;
+  return target.task === 'grabBag' ? CONFIG.tasks.grabBag : CONFIG.tasks.towel;
+}
+
 function buildState(seed: number, phase: Phase, rng: Rng, roundSeconds: number): GameState {
   return {
     phase,
@@ -149,6 +210,7 @@ function buildState(seed: number, phase: Phase, rng: Rng, roundSeconds: number):
     slips: 0,
     parentCaught: 0,
     slipImmune: 0,
+    dressRows: [],
     events: [],
   };
 }
@@ -164,12 +226,15 @@ export class Game {
   // bero på vem som råkar hinna fram först, och det kan skilja mellan bildfrekvenser.
   private parentRng: Rng;
   private chattyRng: Rng;
+  /** Förra bildrutans inmatning: ett riktningstryck är skillnaden mellan två bildrutor. */
+  private lastInput: InputState = NO_INPUT;
 
   constructor() {
     const rng = createRng(1);
     this.state = buildState(1, 'menu', rng, CONFIG.roundSeconds);
     this.parentRng = forkRng(rng);
     this.chattyRng = forkRng(rng);
+    this.state.dressRows = createSequence(forkRng(rng)).rows;
   }
 
   /**
@@ -184,6 +249,9 @@ export class Game {
     this.state = buildState(seed, 'playing', rng, seconds);
     this.parentRng = forkRng(rng);
     this.chattyRng = forkRng(rng);
+    // Dras sist, så att hindren och replikerna är desamma som före momenten för samma frö.
+    this.state.dressRows = createSequence(forkRng(rng)).rows;
+    this.lastInput = NO_INPUT;
     this.state.events.push({ type: 'started' });
   }
 
@@ -194,6 +262,9 @@ export class Game {
 
     // Skräpvärden (negativt, NaN, oändligt) räknas som ingen tid alls.
     const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, CONFIG.maxDt) : 0;
+    // En bildruta utan tid har inte hänt: ett tryck i den räknas i nästa riktiga bildruta.
+    const pressed = dt > 0 ? pressedDirection(this.lastInput, input) : null;
+    if (dt > 0) this.lastInput = { ...input };
     s.elapsed += dt;
     s.timeLeft = Math.max(0, s.timeLeft - dt);
     if (s.timeLeft <= 0) {
@@ -206,7 +277,10 @@ export class Game {
     const p = s.player;
     tickStun(p, dt);
     s.slipImmune = Math.max(0, s.slipImmune - dt);
-    movePlayer(p, input, dt);
+    // Medan ett moment pågår och knappen hålls in går riktningarna till momentet, och
+    // spelaren står still. Annars skulle hen glida ur räckhåll medan hen spelar.
+    const locked = s.action.mini !== null && input.action;
+    movePlayer(p, locked ? { ...input, moveX: 0, moveZ: 0 } : input, dt);
 
     if (p.running && s.slipImmune <= 0 && onPuddle(s.puddles, p.pos)) {
       stunPlayer(p, 'slip', CONFIG.puddles.slipSeconds);
@@ -238,7 +312,7 @@ export class Game {
       s.events.push({ type: 'caught', by: 'chatty', line: chattyEvent.line });
     }
 
-    this.updateAction(dt, input);
+    this.updateAction(dt, input, pressed);
 
     if (
       s.tasks.grabBag &&
@@ -262,7 +336,8 @@ export class Game {
     };
   }
 
-  private updateAction(dt: number, input: InputState): void {
+  /** @param pressed Riktningen som trycktes den här bildrutan, eller null. */
+  private updateAction(dt: number, input: InputState, pressed: Direction | null): void {
     const s = this.state;
     const p = s.player;
     const target = input.action && p.stunLeft <= 0 ? findAction(s) : null;
@@ -274,12 +349,13 @@ export class Game {
     const key = targetKey(target);
     if (s.action.key !== key) {
       this.cancelAction();
+      const mini = miniFor(target, s);
       s.action = {
         key,
         label: targetLabel(target),
         progress: 0,
-        duration:
-          target.kind === 'task' ? taskDuration(target.task, s.tasks) : CONFIG.sock.searchSeconds,
+        duration: mini ? 1 : holdSeconds(target),
+        mini,
       };
       if (target.kind === 'task' && target.booth !== null) {
         enterBooth(s.showers, target.booth);
@@ -287,13 +363,24 @@ export class Game {
       }
     }
 
-    if (target.kind === 'task' && target.task === 'shower') {
-      const cold = tickColdWater(s.showers, s.action.progress / s.action.duration, dt);
-      if (cold.started) s.events.push({ type: 'coldWater' });
-      if (cold.paused) return;
+    const mini = s.action.mini;
+    if (mini === null) {
+      // Håll in: tiden går så länge knappen är nere.
+      s.action.progress += dt;
+    } else {
+      const booth = target.kind === 'task' ? target.booth : null;
+      const rng = booth === null ? UNUSED_RNG : s.showers.booths[booth].rng;
+      for (const event of updateMini(mini, dt, pressed, directionOf(input), rng)) {
+        s.events.push(MINI_EVENTS[event]);
+      }
+      // Kallt vatten pausar inte duschen: temperaturen hoppar till den kalla änden, och
+      // spelaren får styra tillbaka den.
+      if (mini.kind === 'balance' && tickColdWater(s.showers, miniProgress(mini))) {
+        chill(mini);
+        s.events.push({ type: 'coldWater' });
+      }
+      s.action.progress = miniProgress(mini);
     }
-
-    s.action.progress += dt;
     if (s.action.progress >= s.action.duration) this.completeAction(target);
   }
 

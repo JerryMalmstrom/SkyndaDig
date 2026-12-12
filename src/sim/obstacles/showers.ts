@@ -20,7 +20,6 @@ export interface ShowersState {
   coldPlanned: boolean;
   /** Andel av duschen (0–1) där vattnet blir kallt. */
   coldAt: number;
-  coldLeft: number;
   coldDone: boolean;
 }
 
@@ -54,7 +53,6 @@ export function initShowers(rng: Rng): ShowersState {
     booths,
     coldPlanned: rng.chance(c.coldChance),
     coldAt: rng.range(c.coldAtMin, c.coldAtMax),
-    coldLeft: 0,
     coldDone: false,
   };
 }
@@ -102,27 +100,16 @@ export function leaveBooth(s: ShowersState, index: number): void {
   booth.occupant = 'none';
   booth.freeFor = 0;
   booth.takeIn = drawTakeIn(booth.rng);
-  // En påbörjad kallvattenpaus ska inte följa med till nästa dusch.
-  s.coldLeft = 0;
 }
 
 /**
- * Anropas varje bild medan spelaren duschar. `progress01` är hur långt
- * duschen har kommit (0–1). Vattnet kan bli kallt högst en gång per runda.
+ * Anropas varje bild medan spelaren duschar. `progress01` är hur långt duschen har
+ * kommit (0–1). Svarar sant i den bild då vattnet blir kallt, högst en gång per runda.
+ * Vad det kalla vattnet gör med duschen (temperaturen hoppar till den kalla änden)
+ * bestämmer spelet.
  */
-export function tickColdWater(
-  s: ShowersState,
-  progress01: number,
-  dt: number,
-): { paused: boolean; started: boolean } {
-  if (s.coldLeft > 0) {
-    s.coldLeft = Math.max(0, s.coldLeft - dt);
-    return { paused: true, started: false };
-  }
-  if (s.coldPlanned && !s.coldDone && progress01 >= s.coldAt) {
-    s.coldDone = true;
-    s.coldLeft = CONFIG.showers.coldPause;
-    return { paused: true, started: true };
-  }
-  return { paused: false, started: false };
+export function tickColdWater(s: ShowersState, progress01: number): boolean {
+  if (!s.coldPlanned || s.coldDone || progress01 < s.coldAt) return false;
+  s.coldDone = true;
+  return true;
 }

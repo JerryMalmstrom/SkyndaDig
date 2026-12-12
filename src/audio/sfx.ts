@@ -16,6 +16,10 @@ const MELODIES: Record<GameEvent['type'], { wave: Wave; notes: Note[] }> = {
   searchedEmpty: { wave: 'triangle', notes: [[300, 0, 0.12], [250, 0.12, 0.18]] },
   won: { wave: 'triangle', notes: [[523, 0, 0.12], [659, 0.12, 0.12], [784, 0.24, 0.12], [1047, 0.36, 0.4]] },
   lost: { wave: 'sawtooth', notes: [[400, 0, 0.2], [300, 0.2, 0.2], [200, 0.4, 0.5]] },
+  // Momenten: korta ljud, eftersom de kan komma flera gånger i sekunden.
+  miniStep: { wave: 'triangle', notes: [[520, 0, 0.04]] },
+  miniHit: { wave: 'triangle', notes: [[784, 0, 0.05], [1047, 0.05, 0.08]] },
+  miniMiss: { wave: 'square', notes: [[160, 0, 0.1]] },
 };
 
 const VOLUME = 0.12;

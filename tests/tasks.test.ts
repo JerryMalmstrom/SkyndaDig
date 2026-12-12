@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG } from '../src/config';
 import {
   canStartTask,
   createTasks,
@@ -8,7 +7,6 @@ import {
   REQUIRED_TASKS,
   TASK_LABELS,
   TASK_ORDER,
-  taskDuration,
 } from '../src/sim/tasks';
 
 describe('tasks', () => {
@@ -58,13 +56,6 @@ describe('tasks', () => {
     t.undress = t.packTrunk = t.shower = t.dry = true;
     expect(canStartTask('dress', t, false)).toBe(false);
     expect(canStartTask('dress', t, true)).toBe(true);
-  });
-
-  it('att torka sig går fortare med handduk', () => {
-    const t = createTasks();
-    expect(taskDuration('dry', t)).toBe(CONFIG.tasks.dryWithoutTowel);
-    t.towel = true;
-    expect(taskDuration('dry', t)).toBe(CONFIG.tasks.dryWithTowel);
   });
 
   it('nextRequiredTask hoppar över handduken', () => {

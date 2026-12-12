@@ -26,7 +26,6 @@ function allFree(seed = 1): ShowersState {
     booths: [0, 1, 2].map((i) => freeBooth(seed * 10 + i)),
     coldPlanned: false,
     coldAt: 0.5,
-    coldLeft: 0,
     coldDone: false,
   };
 }
@@ -231,46 +230,52 @@ describe('showers', () => {
     expect(s.booths[1].occupant).toBe('npc');
   });
 
-  it('kallt vatten pausar duschen en gång i ungefär coldPause sekunder', () => {
+  it('vattnet blir kallt en gång, när duschen har kommit till coldAt', () => {
     const s = allFree();
     s.coldPlanned = true;
     s.coldAt = 0.5;
 
-    expect(tickColdWater(s, 0.4, DT)).toEqual({ paused: false, started: false });
-    expect(tickColdWater(s, 0.5, DT)).toEqual({ paused: true, started: true });
-
-    let pausedTicks = 1;
-    for (let i = 0; i < 100; i++) {
-      if (tickColdWater(s, 0.5, DT).paused) pausedTicks++;
+    expect(tickColdWater(s, 0)).toBe(false);
+    expect(tickColdWater(s, 0.49)).toBe(false);
+    expect(s.coldDone).toBe(false);
+    expect(tickColdWater(s, 0.5)).toBe(true);
+    expect(s.coldDone).toBe(true);
+    // Aldrig mer, hur länge duschen än pågår.
+    for (let progress = 0.5; progress <= 1; progress += 0.01) {
+      expect(tickColdWater(s, progress)).toBe(false);
     }
-    const expected = CONFIG.showers.coldPause / DT;
-    expect(pausedTicks).toBeGreaterThanOrEqual(expected);
-    expect(pausedTicks).toBeLessThanOrEqual(expected + 2);
-    expect(tickColdWater(s, 0.9, DT)).toEqual({ paused: false, started: false });
   });
 
-  it('kallvattenpausen följer inte med ut ur båset', () => {
+  it('kallvattnet kommer inte en gång till i nästa dusch', () => {
     const s = allFree();
     s.coldPlanned = true;
     s.coldAt = 0.5;
     enterBooth(s, 0);
-    expect(tickColdWater(s, 0.5, DT)).toEqual({ paused: true, started: true });
-    expect(s.coldLeft).toBeGreaterThan(0);
+    expect(tickColdWater(s, 0.5)).toBe(true);
 
     leaveBooth(s, 0);
-    expect(s.coldLeft).toBe(0);
     expect(s.coldDone).toBe(true);
-
-    // Nästa dusch börjar utan paus, och vattnet blir inte kallt en gång till.
     enterBooth(s, 0);
-    expect(tickColdWater(s, 0, DT)).toEqual({ paused: false, started: false });
-    expect(tickColdWater(s, 0.6, DT)).toEqual({ paused: false, started: false });
+    expect(tickColdWater(s, 0)).toBe(false);
+    expect(tickColdWater(s, 0.6)).toBe(false);
   });
 
-  it('utan planerat kallvatten pausas duschen aldrig', () => {
+  it('en dusch som avbryts före coldAt sparar kallvattnet till nästa', () => {
+    const s = allFree();
+    s.coldPlanned = true;
+    s.coldAt = 0.5;
+    enterBooth(s, 0);
+    expect(tickColdWater(s, 0.4)).toBe(false);
+    leaveBooth(s, 0);
+    enterBooth(s, 1);
+    expect(tickColdWater(s, 0.5)).toBe(true);
+  });
+
+  it('utan planerat kallvatten blir vattnet aldrig kallt', () => {
     const s = allFree();
     for (let progress = 0; progress <= 1; progress += 0.05) {
-      expect(tickColdWater(s, progress, DT).paused).toBe(false);
+      expect(tickColdWater(s, progress)).toBe(false);
     }
+    expect(s.coldDone).toBe(false);
   });
 });

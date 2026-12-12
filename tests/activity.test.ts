@@ -25,7 +25,7 @@ function newState(done: readonly TaskId[] = []): GameState {
 
 /** Låtsas att spelaren håller på med en handling och har kommit `progress` (0–1). */
 function doing(state: GameState, key: string, progress: number): void {
-  state.action = { key, label: '', progress: progress * 4, duration: 4 };
+  state.action = { key, label: '', progress: progress * 4, duration: 4, mini: null };
 }
 
 describe('activityOf', () => {
@@ -63,7 +63,7 @@ describe('activityOf', () => {
 
   it('framsteget hålls mellan 0 och 1', () => {
     const state = newState();
-    state.action = { key: 'task:undress:-', label: '', progress: 9, duration: 4 };
+    state.action = { key: 'task:undress:-', label: '', progress: 9, duration: 4, mini: null };
     expect(activityOf(state).progress).toBe(1);
   });
 

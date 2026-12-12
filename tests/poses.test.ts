@@ -135,6 +135,45 @@ describe('poser', () => {
   });
 });
 
+describe('klä på sig följer momentets tre rader', () => {
+  const steps = (from: number, to: number): number[] => {
+    const result: number[] = [];
+    for (let p = from + 0.02; p < to - 0.01; p += 0.02) result.push(p);
+    return result;
+  };
+  const dress = (p: number, time = 0.3): Pose => activityPose('dress', p, time);
+  const legUp = (p: Pose): boolean => Math.max(p.hipL, p.hipR) > 0.5;
+  const armsUp = (p: Pose): boolean => Math.min(p.shoulderL, p.shoulderR) > 2;
+  const bentDown = (p: Pose): boolean => p.lean > 0.6 && p.bodyY < -0.1;
+
+  it('byxorna dras på under första tredjedelen: ett ben i taget lyfts, och bara där', () => {
+    const first = steps(0, 1 / 3).map((p) => dress(p));
+    expect(first.some((p) => p.hipL > 0.8)).toBe(true);
+    expect(first.some((p) => p.hipR > 0.8)).toBe(true);
+    for (const p of steps(1 / 3, 1)) expect(legUp(dress(p)), p.toFixed(2)).toBe(false);
+  });
+
+  it('tröjan dras på under andra tredjedelen: armarna rakt upp, och bara där', () => {
+    expect(steps(1 / 3, 2 / 3).some((p) => armsUp(dress(p)))).toBe(true);
+    for (const p of [...steps(0, 1 / 3), ...steps(2 / 3, 1)]) {
+      expect(armsUp(dress(p)), p.toFixed(2)).toBe(false);
+    }
+  });
+
+  it('skorna knyts under sista tredjedelen: djupt framåtböjd, och bara där', () => {
+    expect(steps(2 / 3, 1).some((p) => bentDown(dress(p)))).toBe(true);
+    for (const p of steps(0, 2 / 3)) expect(bentDown(dress(p)), p.toFixed(2)).toBe(false);
+  });
+
+  it('hoppar på ett ben under första tredjedelen och står stadigt sedan', () => {
+    // Hoppet följer tiden: samma framsteg vid två tidpunkter ger olika höjd.
+    const hop = (p: number): number => Math.abs(dress(p, 0.05).bodyY - dress(p, 0.17).bodyY);
+    expect(hop(1 / 6)).toBeGreaterThan(0.02);
+    for (const p of [1 / 3, 0.4, 0.5, 2 / 3, 0.8, 0.95, 1]) expect(hop(p), p.toFixed(2)).toBe(0);
+    expect(hop(0)).toBe(0);
+  });
+});
+
 describe('slipAmount', () => {
   it('är 0 i början och i slutet av halkningen och 1 däremellan', () => {
     expect(slipAmount(1.5, 1.5)).toBe(0);

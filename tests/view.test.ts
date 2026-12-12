@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { GameView } from '../src/render/view';
+import { COLD_LEVEL, GameView } from '../src/render/view';
 import { Game } from '../src/sim/game';
 import { stunPlayer } from '../src/sim/player';
 import type { GameState } from '../src/sim/game';
-import { DOOR, PARENT_POS, ROOM } from '../src/sim/layout';
+import { BOOTH_STATIONS, DOOR, PARENT_POS, ROOM } from '../src/sim/layout';
 import { guideTarget } from '../src/sim/guide';
 import { outfitOf, type Outfit, type TaskState } from '../src/sim/tasks';
 import { TRUNK_LID } from '../src/render/props';
-import { CURTAIN_OPEN } from '../src/render/room';
+import { CURTAIN_OPEN, SPLASH_COLD, SPLASH_WARM } from '../src/render/room';
 import { playRound } from './bot-player';
 import { figuresIn, isDrawn, nakedParts } from './clothing';
 
@@ -345,7 +345,7 @@ describe('GameView', () => {
           if (action.key === null || action.duration <= 0) return;
           const [type, name] = action.key.split(':');
           const kind = type === 'search' ? type : name;
-          // Påklädningen avbryts före 0,8, där handduken byts mot tröjan.
+          // Påklädningen avbryts före 2/3, där handduken byts mot tröjan.
           if (pending.has(kind) && action.progress / action.duration >= 0.45) {
             pending.delete(kind);
             stunPlayer(state.player, 'slip', CONFIG.puddles.slipSeconds);
@@ -366,10 +366,10 @@ describe('GameView', () => {
       view.sync(state, 1);
       expect(lid.rotation.x).toBeCloseTo(0);
       state.tasks.undress = true;
-      state.action = { key: 'task:packTrunk:-', label: '', progress: 1, duration: 2 };
+      state.action = { key: 'task:packTrunk:-', label: '', progress: 1, duration: 2, mini: null };
       view.sync(state, 1.1);
       expect(lid.rotation.x).toBeLessThan(-1);
-      state.action = { key: null, label: '', progress: 0, duration: 0 };
+      state.action = { key: null, label: '', progress: 0, duration: 0, mini: null };
       view.sync(state, 1.2);
       expect(lid.rotation.x).toBeCloseTo(0);
     });
@@ -387,6 +387,131 @@ describe('GameView', () => {
         booth.occupant = i === busy ? 'npc' : 'none';
       });
     };
+
+    describe('kallt i duschen', () => {
+      /** Ställer spelaren i bås 1 med duschens temperatur på `level`. */
+      const showering = (state: GameState, level: number): void => {
+        state.tasks.undress = state.tasks.packTrunk = true;
+        occupy(state, null);
+        state.showers.booths[1].occupant = 'player';
+        state.player.inBooth = 1;
+        state.action = {
+          key: 'task:shower:1',
+          label: '',
+          progress: 0.2,
+          duration: 1,
+          mini: { kind: 'balance', level, drift: 1, driftLeft: 1, inZone: 1.2, needed: 6 },
+        };
+      };
+      /** Båsets grupp (draperiets förälder) och färgen på dess vattenstänk. */
+      const boothsIn = (scene: THREE.Scene): { group: THREE.Object3D; splash: () => number }[] =>
+        curtainsIn(scene).map((curtain) => {
+          const group = curtain.parent!;
+          let drop: THREE.Mesh | undefined;
+          group.traverse((object) => {
+            if (object.userData.phase !== undefined) drop ??= object as THREE.Mesh;
+          });
+          if (!drop) throw new Error('hittar inget vattenstänk');
+          const material = drop.material as THREE.MeshBasicMaterial;
+          return { group, splash: () => material.color.getHex() };
+        });
+      /** Största utslaget i sidled för varje bås under en halv sekund. */
+      const shake = (view: GameView, state: GameState, booths: { group: THREE.Object3D }[]): number[] => {
+        const widest = booths.map(() => 0);
+        for (let i = 0; i < 30; i++) {
+          view.sync(state, 3 + i / 60);
+          booths.forEach((booth, j) => {
+            widest[j] = Math.max(widest[j], Math.abs(booth.group.position.x));
+          });
+        }
+        return widest;
+      };
+
+      it('spelarens bås skakar och stänket blir blått medan temperaturen är i den kalla änden', () => {
+        const { scene, view, state } = setup();
+        const booths = boothsIn(scene);
+        showering(state, 0);
+        const widest = shake(view, state, booths);
+        expect(widest[1]).toBeGreaterThan(0.01);
+        expect(widest[0]).toBe(0);
+        expect(widest[2]).toBe(0);
+        expect(booths[1].splash()).toBe(SPLASH_COLD);
+        expect(booths[0].splash()).toBe(SPLASH_WARM);
+
+        // Strax under gränsen är det fortfarande kallt, strax över är det över.
+        showering(state, COLD_LEVEL - 0.01);
+        expect(shake(view, state, booths)[1]).toBeGreaterThan(0.01);
+        showering(state, COLD_LEVEL + 0.01);
+        expect(shake(view, state, booths)).toEqual([0, 0, 0]);
+        expect(booths[1].splash()).toBe(SPLASH_WARM);
+      });
+
+      it('lagom och varmt vatten skakar inte båset', () => {
+        const { scene, view, state } = setup();
+        const booths = boothsIn(scene);
+        for (const level of [0.3, 0.5, 0.8, 1]) {
+          showering(state, level);
+          expect(shake(view, state, booths), `nivå ${level}`).toEqual([0, 0, 0]);
+          expect(booths[1].splash()).toBe(SPLASH_WARM);
+        }
+      });
+
+      it('båset slutar skaka när spelaren lämnar det', () => {
+        const { scene, view, state } = setup();
+        const booths = boothsIn(scene);
+        showering(state, 0);
+        expect(shake(view, state, booths)[1]).toBeGreaterThan(0.01);
+        state.player.inBooth = null;
+        state.showers.booths[1].occupant = 'none';
+        state.action = { key: null, label: '', progress: 0, duration: 0, mini: null };
+        expect(shake(view, state, booths)).toEqual([0, 0, 0]);
+        expect(booths[1].splash()).toBe(SPLASH_WARM);
+      });
+
+      it('en hel dusch med kallvatten: båset skakar från kallvattnet tills spelaren har styrt tillbaka', () => {
+        const scene = new THREE.Scene();
+        const view = new GameView(scene);
+        const game = new Game();
+        game.start(3);
+        const s = game.state;
+        s.puddles.puddles = [];
+        s.parent.schedule = [];
+        s.chatty.schedule = [];
+        occupy(s, null);
+        for (const booth of s.showers.booths) booth.takeIn = Infinity;
+        s.showers.coldPlanned = true;
+        s.showers.coldAt = 0.3;
+        s.tasks.undress = s.tasks.packTrunk = true;
+        s.player.pos = { ...BOOTH_STATIONS[1] };
+        view.reset(s);
+        const booth = boothsIn(scene)[1];
+
+        let coldAt = -1;
+        let shakenBefore = 0;
+        let shakenAfter = 0;
+        let lastShaken = -1;
+        for (let i = 0; i < 20 * 60 && !s.tasks.shower; i++) {
+          const mini = s.action.mini;
+          const level = mini?.kind === 'balance' ? mini.level : 0.5;
+          const moveX = level < 0.45 ? 1 : level > 0.55 ? -1 : 0;
+          game.update(1 / 60, { moveX, moveZ: 0, action: true });
+          if (s.events.some((e) => e.type === 'coldWater')) coldAt = s.elapsed;
+          view.sync(s, s.elapsed);
+          if (booth.group.position.x !== 0) {
+            if (coldAt < 0) shakenBefore++;
+            else shakenAfter++;
+            lastShaken = s.elapsed;
+          }
+        }
+        expect(s.tasks.shower).toBe(true);
+        expect(coldAt).toBeGreaterThan(0);
+        // Före kallvattnet hålls temperaturen i mitten, så då skakar inget.
+        expect(shakenBefore).toBe(0);
+        expect(shakenAfter).toBeGreaterThan(5);
+        // Det tar under en sekund att styra tillbaka ur den kalla änden.
+        expect(lastShaken - coldAt).toBeLessThan(1);
+      });
+    });
 
     it('draperiet dras för när ett bås är upptaget och undan när det blir ledigt', () => {
       const { scene, view, state } = setup();

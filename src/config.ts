@@ -10,14 +10,9 @@ export const CONFIG = {
     interactRange: 1.2,
     exitRange: 0.9,
   },
+  // Uppgifterna där man bara håller in knappen. De övriga är moment (se minigames).
   tasks: {
-    undress: 4,
-    packTrunk: 2,
     towel: 1,
-    shower: 8,
-    dryWithTowel: 2,
-    dryWithoutTowel: 6,
-    dress: 4,
     grabBag: 1,
   },
   showers: {
@@ -31,7 +26,6 @@ export const CONFIG = {
     npcTimeMin: 8,
     npcTimeMax: 15,
     coldChance: 0.4,
-    coldPause: 2,
     // Andel av duschen (0–1) där vattnet tidigast och senast blir kallt.
     coldAtMin: 0.3,
     coldAtMax: 0.7,

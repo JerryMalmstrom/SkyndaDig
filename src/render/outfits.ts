@@ -138,8 +138,10 @@ export function undressLook(progress: number, palette: Palette): Look {
   return look;
 }
 
-/** Framsteg (0–1) där varje plagg kommer på. */
-export const DRESS_STEPS = { trousers: 0.4, hoodie: 0.8, shoes: 1 } as const;
+/**
+ * Framsteg (0–1) där varje plagg kommer på: när respektive rad i momentet Rätt ordning är klar.
+ */
+export const DRESS_STEPS = { trousers: 1 / 3, hoodie: 2 / 3, shoes: 1 } as const;
 
 /**
  * Utseendet medan figuren klär på sig, från handduk eller underställ.

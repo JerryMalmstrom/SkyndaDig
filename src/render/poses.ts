@@ -284,18 +284,20 @@ const TOWEL: readonly Keyframe[] = [
   [1, {}],
 ];
 
+// Klä på dig spelas som tre rader pilar: byxor, tröja, skor. Varje plagg har sin tredjedel
+// av framsteget, och kommer på när tredjedelen är slut (se DRESS_STEPS i outfits.ts).
 const DRESS: readonly Keyframe[] = [
   [0, {}],
   // Byxorna: står på höger ben och trär i vänster, sedan tvärtom.
-  [0.1, { hipL: 1.0, kneeL: 1.5, lean: 0.5, shoulderL: 1.0, shoulderR: 1.0, elbowL: 0.6, elbowR: 0.6 }],
-  [0.2, { hipL: 0.2, kneeL: 0.2, lean: 0.3, shoulderL: 0.6, shoulderR: 0.6 }],
-  [0.3, { hipR: 1.0, kneeR: 1.5, lean: 0.5, shoulderL: 1.0, shoulderR: 1.0, elbowL: 0.6, elbowR: 0.6 }],
-  [0.4, { shoulderL: 0.4, shoulderR: 0.4, elbowL: 1.2, elbowR: 1.2 }],
+  [0.08, { hipL: 1.0, kneeL: 1.5, lean: 0.5, shoulderL: 1.0, shoulderR: 1.0, elbowL: 0.6, elbowR: 0.6 }],
+  [0.16, { hipL: 0.2, kneeL: 0.2, lean: 0.3, shoulderL: 0.6, shoulderR: 0.6 }],
+  [0.24, { hipR: 1.0, kneeR: 1.5, lean: 0.5, shoulderL: 1.0, shoulderR: 1.0, elbowL: 0.6, elbowR: 0.6 }],
+  [1 / 3, { shoulderL: 0.4, shoulderR: 0.4, elbowL: 1.2, elbowR: 1.2 }],
   // Tröjan: armarna rakt upp och huvudet igenom.
-  [0.6, { ...REACH_UP, headPitch: 0.4 }],
-  [0.8, { shoulderOutL: 0.9, shoulderOutR: 0.9, elbowL: 0.3, elbowR: 0.3 }],
+  [0.5, { ...REACH_UP, headPitch: 0.4 }],
+  [2 / 3, { shoulderOutL: 0.9, shoulderOutR: 0.9, elbowL: 0.3, elbowR: 0.3 }],
   // Skorna.
-  [0.9, { ...BEND, kneeL: 0.9, kneeR: 0.9, bodyY: -0.2 }],
+  [0.85, { ...BEND, kneeL: 0.9, kneeR: 0.9, bodyY: -0.2 }],
   [1, {}],
 ];
 
@@ -340,8 +342,8 @@ export function activityPose(kind: ActivityKind, progress: number, time: number)
       return along(TOWEL, p);
     case 'dress': {
       const base = along(DRESS, p);
-      // Hoppar på ett ben medan byxorna dras på.
-      const hopping = smooth(Math.min(p, 0.4 - p) * 12);
+      // Hoppar på ett ben medan byxorna dras på, alltså under första tredjedelen.
+      const hopping = smooth(Math.min(p, 1 / 3 - p) * 12);
       base.bodyY += Math.abs(Math.sin(time * 9)) * 0.06 * hopping;
       return base;
     }

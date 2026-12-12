@@ -15,6 +15,12 @@ const game = (page: Page) =>
     };
   });
 const phase = (page: Page) => page.evaluate(() => window.__game!.state.phase);
+/** Hur långt första uppgiften (Ta av utrustningen) har kommit: 0–1, och 1 när den är klar. */
+const undressProgress = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.__game!.state;
+    return s.tasks.undress ? 1 : s.action.progress;
+  });
 const playButton = (page: Page): Locator =>
   page.getByRole('button', { name: 'Spela', exact: true });
 const againButton = (page: Page): Locator => page.getByRole('button', { name: 'Spela igen' });
@@ -64,7 +70,17 @@ test('en uppgift går att utföra med mellanslag', async ({ page }) => {
 
   await expect(page.locator('.hud-prompt')).toBeVisible();
   await page.keyboard.down('Space');
-  await expect(page.locator('.hud-list li').first()).toHaveClass(/is-done/, { timeout: 8000 });
+  // Uppgiften är ett moment: omväxlande vänster och höger medan mellanslag hålls in.
+  // Varje tangent hålls tills spelet har räknat trycket, så att testet tål låg bildfrekvens.
+  for (let i = 0; (await undressProgress(page)) < 1; i++) {
+    expect(i, 'momentet borde vara klart efter tolv tryck').toBeLessThan(12);
+    const before = await undressProgress(page);
+    const key = i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight';
+    await page.keyboard.down(key);
+    await expect.poll(() => undressProgress(page)).toBeGreaterThan(before);
+    await page.keyboard.up(key);
+  }
+  await expect(page.locator('.hud-list li').first()).toHaveClass(/is-done/);
   await page.keyboard.up('Space');
   await expect(page.locator('.hud-list li.is-next')).toHaveText('Packa trunken');
 });
@@ -349,8 +365,26 @@ test.describe('stående mobil med pekskärm', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
 
     await expect(page.locator('.touch-action')).toHaveClass(/is-down/);
+    await expect.poll(async () => (await game(page)).action.label).toBe('Ta av utrustningen');
+
+    // Uppgiften är ett moment: tummen för spaken omväxlande åt vänster och höger medan
+    // fingret ligger kvar på knappen.
+    const stick = await box(page.locator('.touch-stick'));
+    const thumbAt = (side: -1 | 1) => ({
+      id: 2,
+      x: stick.x + stick.width / 2 + side * 40,
+      y: stick.y + stick.height / 2,
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger, thumbAt(-1)] });
+    for (const side of [1, -1, 1] as const) {
+      const before = (await game(page)).action.progress;
+      await expect.poll(async () => (await game(page)).action.progress).toBeGreaterThan(0);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [finger, thumbAt(side)] });
+      await expect.poll(async () => (await game(page)).action.progress).toBeGreaterThan(before);
+    }
     await expect.poll(async () => (await game(page)).action.progress).toBeGreaterThan(0.3);
-    expect((await game(page)).action.label).toBe('Ta av utrustningen');
+    // Figuren står still medan momentet pågår, fast spaken rörs.
+    expect((await game(page)).player.pos).toEqual({ x: 0, z: -3 });
 
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(page.locator('.touch-action')).not.toHaveClass(/is-down/);

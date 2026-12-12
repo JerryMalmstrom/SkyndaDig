@@ -1,5 +1,3 @@
-import { CONFIG } from '../config';
-
 export type TaskId =
   | 'undress'
   | 'packTrunk'
@@ -72,27 +70,6 @@ export function canStartTask(task: TaskId, t: TaskState, sockFound: boolean): bo
       return t.dress;
     case 'exit':
       return t.grabBag;
-  }
-}
-
-export function taskDuration(task: TaskId, t: TaskState): number {
-  switch (task) {
-    case 'undress':
-      return CONFIG.tasks.undress;
-    case 'packTrunk':
-      return CONFIG.tasks.packTrunk;
-    case 'towel':
-      return CONFIG.tasks.towel;
-    case 'shower':
-      return CONFIG.tasks.shower;
-    case 'dry':
-      return t.towel ? CONFIG.tasks.dryWithTowel : CONFIG.tasks.dryWithoutTowel;
-    case 'dress':
-      return CONFIG.tasks.dress;
-    case 'grabBag':
-      return CONFIG.tasks.grabBag;
-    case 'exit':
-      return 0;
   }
 }
 
