@@ -2,7 +2,13 @@ import { Sfx } from './audio/sfx';
 import { combineInputs } from './input/input';
 import { Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
-import { blankNotice, type Notice } from './render/diagnostics';
+import {
+  blankNotice,
+  formatReport,
+  variantLinks,
+  type Notice,
+  type ReportLine,
+} from './render/diagnostics';
 import { createScene, hasWebGL } from './render/scene';
 import { GameView } from './render/view';
 import { findAction, Game } from './sim/game';
@@ -11,7 +17,7 @@ import { REQUIRED_TASKS } from './sim/tasks';
 import './ui/base.css';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
-import { parseGraphics, parseRoundSeconds, pickSeed } from './ui/params';
+import { parseDiagnose, parseGraphics, parseRoundSeconds, pickSeed } from './ui/params';
 import { ResultScreen } from './ui/result';
 import { SoundSwitch } from './ui/sound';
 import { loadBest, safeLocalStorage, saveBest } from './ui/storage';
@@ -38,6 +44,7 @@ function boot(): void {
   const search = window.location.search;
   const roundSeconds = parseRoundSeconds(search);
   const graphics = parseGraphics(search);
+  const diagnose = parseDiagnose(search);
 
   const context = createScene(canvas, graphics);
   console.info(`[Skynda dig] ${context.describe()}`);
@@ -124,7 +131,9 @@ function boot(): void {
 
     view.sync(game.state, seconds);
     frames++;
-    if (frames === BLANK_CHECK_FRAME && context.looksBlank()) {
+    if (frames === BLANK_CHECK_FRAME && diagnose) {
+      showDiagnosis(context.diagnose(), search);
+    } else if (frames === BLANK_CHECK_FRAME && context.looksBlank()) {
       // WebGL startade utan fel men ingenting syns. Säg det, i stället för att visa en tom ruta.
       console.warn(`[Skynda dig] 3D-vyn är tom. ${context.describe()}`);
       showNotice(blankNotice(graphics, search));
@@ -150,6 +159,28 @@ function showNotice(notice: Notice): void {
     link.textContent = notice.link.label;
     box.append(link);
   }
+  ui.append(box);
+}
+
+/**
+ * Diagnosrutan (?diagnos=1): uppgifter om grafiken som går att markera och kopiera,
+ * och länkar för att prova de olika sätten att visa 3D-bilden.
+ */
+function showDiagnosis(lines: ReportLine[], search: string): void {
+  const box = document.createElement('div');
+  box.className = 'diagnosis';
+  const heading = document.createElement('strong');
+  heading.textContent = 'Diagnos – syns omklädningsrummet bakom den här rutan?';
+  const links = document.createElement('p');
+  for (const variant of variantLinks(search)) {
+    const link = document.createElement('a');
+    link.href = variant.href;
+    link.textContent = variant.current ? `▶ ${variant.label}` : variant.label;
+    links.append(link);
+  }
+  const report = document.createElement('pre');
+  report.textContent = formatReport(lines);
+  box.append(heading, links, report);
   ui.append(box);
 }
 

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { isBlank, samplePoints, type GraphicsMode, type Rgb } from './diagnostics';
+import {
+  isBlank,
+  samplePoints,
+  type GraphicsMode,
+  type ReportLine,
+  type Rgb,
+} from './diagnostics';
 import { ROOM_BOUNDS } from './room';
 
 export interface SceneContext {
@@ -12,6 +18,8 @@ export interface SceneContext {
   looksBlank(): boolean;
   /** Grafikkort och läge, för felsökning. */
   describe(): string;
+  /** Ritar en bild och samlar allt som kan förklara varför den inte syns. */
+  diagnose(): ReportLine[];
 }
 
 const BACKGROUND = 0x1e293b;
@@ -78,8 +86,24 @@ export function placeCamera(camera: THREE.PerspectiveCamera, aspect: number): vo
 }
 
 export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'full'): SceneContext {
-  const simple = mode === 'enkel';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !simple });
+  const simple = mode !== 'full';
+  // I läget `kopia` ritar WebGL i en yta som aldrig visas. Bilden kopieras sedan till
+  // den synliga ytan som en vanlig 2D-bild. Det kringgår webbläsare som ritar 3D-bilden
+  // men inte får fram den på skärmen.
+  const copyTo = mode === 'kopia' ? canvas.getContext('2d') : null;
+  const glCanvas = copyTo ? document.createElement('canvas') : canvas;
+  // Three.js ber alltid om en genomskinlig yta. I läget `opak` skapar vi ytan själva,
+  // utan genomskinlighet, så att webbläsaren kan visa den som en vanlig tät bild.
+  const opaque =
+    mode === 'opak'
+      ? glCanvas.getContext('webgl2', { alpha: false, antialias: false, stencil: false })
+      : null;
+  const renderer = new THREE.WebGLRenderer({
+    canvas: glCanvas,
+    ...(opaque ? { context: opaque } : {}),
+    antialias: !simple,
+    preserveDrawingBuffer: mode === 'bevara',
+  });
   renderer.setPixelRatio(simple ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = !simple;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -105,35 +129,104 @@ export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'ful
   const resize = (): void => {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, glCanvas === canvas);
+    if (glCanvas !== canvas) {
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+    }
     placeCamera(camera, width / height);
   };
   window.addEventListener('resize', resize);
   resize();
 
-  const render = (): void => renderer.render(scene, camera);
+  const render = (): void => {
+    renderer.render(scene, camera);
+    copyTo?.drawImage(glCanvas, 0, 0, canvas.width, canvas.height);
+  };
+
+  type Rgba = [number, number, number, number];
+
+  /** Färgerna (r, g, b, alfa) runt mitten av det WebGL just ritade. Läses direkt efter `render`. */
+  const drawnColors = (): Rgba[] => {
+    const gl = renderer.getContext();
+    const pixel = new Uint8Array(4);
+    return samplePoints(gl.drawingBufferWidth, gl.drawingBufferHeight).map(({ x, y }) => {
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return [pixel[0], pixel[1], pixel[2], pixel[3]];
+    });
+  };
+
+  /** Samma punkter, lästa som webbläsaren ser den synliga ytan när den används som bild. */
+  const shownColors = (): Rgba[] => {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    const context = probe.getContext('2d', { willReadFrequently: true });
+    if (!context) return [];
+    return samplePoints(canvas.width, canvas.height).map(({ x, y }) => {
+      context.clearRect(0, 0, 1, 1);
+      context.drawImage(canvas, x, y, 1, 1, 0, 0, 1, 1);
+      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a];
+    });
+  };
 
   const looksBlank = (): boolean => {
     // Bilden måste läsas direkt efter att den ritats, innan webbläsaren visar den.
     render();
-    const gl = renderer.getContext();
-    const pixel = new Uint8Array(4);
-    const samples: Rgb[] = samplePoints(gl.drawingBufferWidth, gl.drawingBufferHeight).map(
-      ({ x, y }) => {
-        gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        return [pixel[0], pixel[1], pixel[2]];
-      },
-    );
     // Bakgrundsfärgen kommer ut på skärmen precis som den är skriven här.
-    return isBlank(samples, [(BACKGROUND >> 16) & 255, (BACKGROUND >> 8) & 255, BACKGROUND & 255]);
+    const colors: Rgb[] = drawnColors().map(([r, g, b]) => [r, g, b]);
+    return isBlank(colors, [
+      (BACKGROUND >> 16) & 255,
+      (BACKGROUND >> 8) & 255,
+      BACKGROUND & 255,
+    ]);
+  };
+
+  const graphicsCard = (): string => {
+    const gl = renderer.getContext();
+    const plain = String(gl.getParameter(gl.RENDERER));
+    // Firefox svarar med grafikkortet direkt. Andra svarar med något allmänt och
+    // lämnar bara ut kortets namn via ett tillägg.
+    if (!/^(webkit|mozilla)/i.test(plain)) return plain;
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : plain;
   };
 
   const describe = (): string => {
     const gl = renderer.getContext();
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    const card = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'okänt grafikkort';
-    return `${card}, ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}, grafik: ${mode}`;
+    return `${graphicsCard()}, ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}, grafik: ${mode}`;
   };
 
-  return { scene, camera, renderer, resize, render, looksBlank, describe };
+  const diagnose = (): ReportLine[] => {
+    render();
+    const gl = renderer.getContext();
+    const drawn = drawnColors();
+    const shown = shownColors();
+    const rect = canvas.getBoundingClientRect();
+    const style = getComputedStyle(canvas);
+    const top = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+    const describeElement = (element: Element | null): string =>
+      element ? `${element.tagName.toLowerCase()}#${element.id}.${element.className}` : 'inget';
+    return [
+      ['Webbläsare', navigator.userAgent],
+      ['Grafikkort', graphicsCard()],
+      ['Grafikläge', mode],
+      ['WebGL-inställningar', JSON.stringify(gl.getContextAttributes())],
+      ['WebGL-kontext förlorad', gl.isContextLost()],
+      ['WebGL-fel', gl.getError()],
+      ['Ritade föremål och trianglar', `${renderer.info.render.calls} / ${renderer.info.render.triangles}`],
+      ['Ritbuffert', `${gl.drawingBufferWidth}×${gl.drawingBufferHeight}`],
+      ['Fönster', `${window.innerWidth}×${window.innerHeight}, skala ${window.devicePixelRatio}`],
+      ['Synlig yta', `${rect.width}×${rect.height} vid ${rect.x},${rect.y}`],
+      ['Ytans stil', `display ${style.display}, visibility ${style.visibility}, opacity ${style.opacity}, position ${style.position}`],
+      ['Överst mitt i fönstret', describeElement(top)],
+      ['Färger (r,g,b,alfa) som WebGL ritade', drawn],
+      ['Färger (r,g,b,alfa) i ytan sedd som bild', shown],
+    ];
+  };
+
+  return { scene, camera, renderer, resize, render, looksBlank, describe, diagnose };
 }

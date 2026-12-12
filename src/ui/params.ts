@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import type { GraphicsMode } from '../render/diagnostics';
+import { toGraphicsMode, type GraphicsMode } from '../render/diagnostics';
 
 /** Kortaste och längsta runda som går att be om med ?tid= i adressen. */
 export const MIN_ROUND_SECONDS = 10;
@@ -35,9 +35,14 @@ export function parseRoundSeconds(search: string, fallback: number = CONFIG.roun
 
 /**
  * Grafikläget ur adressen. `?grafik=enkel` stänger av skuggor och kantutjämning, för
- * datorer där den vanliga 3D-bilden inte går att rita eller går för långsamt.
+ * datorer där den vanliga 3D-bilden inte går att rita eller går för långsamt. Övriga
+ * värden (`bevara`, `alfa`, `kopia`) är till för felsökning, se diagnossidan.
  */
 export function parseGraphics(search: string): GraphicsMode {
-  const raw = new URLSearchParams(search).get('grafik');
-  return raw?.trim().toLowerCase() === 'enkel' ? 'enkel' : 'full';
+  return toGraphicsMode(new URLSearchParams(search).get('grafik'));
+}
+
+/** `?diagnos=1` visar en ruta med uppgifter om grafiken, för felsökning. */
+export function parseDiagnose(search: string): boolean {
+  return new URLSearchParams(search).get('diagnos') === '1';
 }

@@ -64,3 +64,53 @@ body {
   font-weight: 800;
   color: #1d4ed8;
 }
+
+/* Diagnosrutan (?diagnos=1). Ligger i högerkanten så att meny och rum syns bredvid. */
+.diagnosis {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 100;
+  box-sizing: border-box;
+  width: min(340px, 28%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  font-size: 14px;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* I smala fönster finns ingen plats vid sidan. Då ligger rutan längst ned. */
+@media (max-width: 900px) {
+  .diagnosis {
+    top: auto;
+    left: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 34%;
+  }
+}
+
+.diagnosis p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0;
+}
+
+.diagnosis a {
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.diagnosis pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+}

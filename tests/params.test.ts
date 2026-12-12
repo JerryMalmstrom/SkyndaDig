@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { parseGraphics, parseRoundSeconds, parseSeed, pickSeed } from '../src/ui/params';
+import {
+  parseDiagnose,
+  parseGraphics,
+  parseRoundSeconds,
+  parseSeed,
+  pickSeed,
+} from '../src/ui/params';
 
 describe('parseSeed', () => {
   it('läser fröet ur adressen', () => {
@@ -82,5 +88,21 @@ describe('parseGraphics', () => {
     expect(parseGraphics('?grafik=enkel')).toBe('enkel');
     expect(parseGraphics('?seed=3&grafik=Enkel')).toBe('enkel');
     expect(parseGraphics('?grafik=%20enkel%20')).toBe('enkel');
+  });
+});
+
+describe('parseGraphics, sätt att visa bilden för felsökning', () => {
+  it.each(['bevara', 'opak', 'kopia'] as const)('känner igen ?grafik=%s', (mode) => {
+    expect(parseGraphics(`?grafik=${mode}`)).toBe(mode);
+  });
+});
+
+describe('parseDiagnose', () => {
+  it('är på med ?diagnos=1 och annars av', () => {
+    expect(parseDiagnose('?diagnos=1')).toBe(true);
+    expect(parseDiagnose('?seed=3&diagnos=1&grafik=kopia')).toBe(true);
+    expect(parseDiagnose('')).toBe(false);
+    expect(parseDiagnose('?diagnos=0')).toBe(false);
+    expect(parseDiagnose('?diagnos=')).toBe(false);
   });
 });

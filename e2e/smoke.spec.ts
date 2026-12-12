@@ -247,6 +247,61 @@ test.describe('när 3D-bilden startar men förblir tom', () => {
   });
 });
 
+test.describe('diagnossidan och sätten att visa 3D-bilden', () => {
+  const REPORT = '.diagnosis pre';
+
+  /** Färgerna på en rad i rapporten, t.ex. "Färger (r,g,b,alfa) i ytan sedd som bild: 1,2,3,255 | 4,5,6,255". */
+  const colors = async (page: Page, label: string): Promise<string[]> => {
+    const text = (await page.locator(REPORT).textContent()) ?? '';
+    const line = text.split('\n').find((row) => row.startsWith(`${label}:`)) ?? '';
+    return line
+      .slice(label.length + 1)
+      .split('|')
+      .map((color) => color.trim())
+      .filter((color) => color !== '');
+  };
+  const showsRoom = (found: string[]): boolean =>
+    found.length > 0 &&
+    found.every((color) => color.endsWith(',255')) &&
+    found.some((color) => color !== '30,41,59,255' && color !== '0,0,0,255');
+
+  test('utan ?diagnos=1 visas ingen diagnosruta', async ({ page }) => {
+    await page.goto('/?seed=1');
+    await page.waitForTimeout(1000);
+    await expect(page.locator('.diagnosis')).toHaveCount(0);
+  });
+
+  for (const mode of ['full', 'enkel', 'bevara', 'opak', 'kopia']) {
+    test(`grafikläget ${mode} visar rummet, och rapporten säger det`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(mode === 'full' ? '/?seed=1&diagnos=1' : `/?seed=1&diagnos=1&grafik=${mode}`);
+      await expect(page.locator(REPORT)).toContainText(`Grafikläge: ${mode}`);
+      await expect(page.locator(REPORT)).toContainText('WebGL-kontext förlorad: false');
+      expect(showsRoom(await colors(page, 'Färger (r,g,b,alfa) som WebGL ritade'))).toBe(true);
+      expect(showsRoom(await colors(page, 'Färger (r,g,b,alfa) i ytan sedd som bild'))).toBe(true);
+      // Fem länkar, en per sätt, och den som används är markerad.
+      await expect(page.locator('.diagnosis a')).toHaveCount(5);
+      await expect(page.locator('.diagnosis a', { hasText: '▶' })).toHaveCount(1);
+      // Spelet går fortfarande att starta i det här läget.
+      await playButton(page).click();
+      expect(await phase(page)).toBe('playing');
+      await page.keyboard.down('KeyD');
+      await expect.poll(async () => (await game(page)).player.pos.x).toBeGreaterThan(0.5);
+      await page.keyboard.up('KeyD');
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('länkarna byter grafikläge och stannar på diagnossidan', async ({ page }) => {
+    await page.goto('/?seed=1&diagnos=1');
+    await page.getByRole('link', { name: 'Enkel + kopia till 2D-yta' }).click();
+    await expect(page).toHaveURL(/diagnos=1/);
+    await expect(page).toHaveURL(/grafik=kopia/);
+    await expect(page.locator(REPORT)).toContainText('Grafikläge: kopia');
+  });
+});
+
 test.describe('stående mobil med pekskärm', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

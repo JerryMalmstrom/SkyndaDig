@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { blankNotice, isBlank, samplePoints, type Rgb } from '../src/render/diagnostics';
+import {
+  blankNotice,
+  formatReport,
+  isBlank,
+  samplePoints,
+  variantLinks,
+  type Rgb,
+} from '../src/render/diagnostics';
 
 const BACKGROUND: Rgb = [30, 41, 59];
 const FLOOR: Rgb = [220, 226, 236];
@@ -17,6 +24,12 @@ describe('isBlank', () => {
     expect(isBlank([BACKGROUND, FLOOR, BACKGROUND], BACKGROUND)).toBe(false);
     // En mörk figur mitt i bilden är inte heller bakgrund.
     expect(isBlank([BACKGROUND, [30, 58, 138]], BACKGROUND)).toBe(false);
+  });
+
+  it('räknar en helt svart bild som tom – golvet mitt i bilden är aldrig svart', () => {
+    expect(isBlank([[0, 0, 0], [0, 0, 0], [0, 0, 0]], BACKGROUND)).toBe(true);
+    // En enstaka svart punkt (t.ex. en mörk byxa) räcker inte.
+    expect(isBlank([[0, 0, 0], FLOOR], BACKGROUND)).toBe(false);
   });
 
   it('är falskt utan provpunkter – då vet vi ingenting', () => {
@@ -60,5 +73,36 @@ describe('blankNotice', () => {
     const notice = blankNotice('enkel', '?grafik=enkel');
     expect(notice.text).toContain('annan webbläsare');
     expect(notice.link).toBeNull();
+  });
+});
+
+describe('variantLinks', () => {
+  it('ger en länk per sätt att visa bilden och markerar det som används nu', () => {
+    const links = variantLinks('?seed=3&diagnos=1&grafik=enkel');
+    expect(links.map((link) => link.mode)).toEqual(['full', 'enkel', 'bevara', 'opak', 'kopia']);
+    expect(links.filter((link) => link.current).map((link) => link.mode)).toEqual(['enkel']);
+    expect(links.find((link) => link.mode === 'kopia')?.href).toBe('?seed=3&diagnos=1&grafik=kopia');
+    // Vanlig grafik har ingen grafik-parameter alls.
+    expect(links.find((link) => link.mode === 'full')?.href).toBe('?seed=3&diagnos=1');
+  });
+
+  it('lägger till diagnos=1 så att man stannar kvar på diagnossidan', () => {
+    expect(variantLinks('').find((link) => link.mode === 'bevara')?.href).toBe(
+      '?diagnos=1&grafik=bevara',
+    );
+  });
+});
+
+describe('formatReport', () => {
+  it('skriver en rad per uppgift, i den ordning de kom', () => {
+    expect(formatReport([['Webbläsare', 'Firefox 140'], ['Bildyta', '1146×1279']])).toBe(
+      'Webbläsare: Firefox 140\nBildyta: 1146×1279',
+    );
+  });
+
+  it('skriver färger som r,g,b', () => {
+    expect(formatReport([['Färger', [[30, 41, 59], [0, 0, 0]] as Rgb[]]])).toBe(
+      'Färger: 30,41,59 | 0,0,0',
+    );
   });
 });

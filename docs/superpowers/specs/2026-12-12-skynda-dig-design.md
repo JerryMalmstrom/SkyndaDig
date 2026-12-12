@@ -228,7 +228,7 @@ src/
     result.ts        resultatskärm
     screens.css      gemensam stil för meny och resultat
     storage.ts       sparar bästa poäng
-    params.ts        läser ?seed=, ?tid= och ?grafik= ur adressen
+    params.ts        läser ?seed=, ?tid=, ?grafik= och ?diagnos= ur adressen
     press.ts         knapptryck som fungerar även med ett andra finger
     sound.ts         gemensam ljud av/på-knapp för meny och resultat
   audio/
