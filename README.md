@@ -85,4 +85,9 @@ en gång: **Settings → Pages → Source: GitHub Actions**.
 - `src/audio/` – ljudeffekter som skapas i kod.
 - `src/config.ts` – alla tider, poäng och gränser. Ändra här för att balansera spelet.
 
+Figurerna byggs i kod av rundade delar som hänger i leder (`src/render/rig.ts`). Poser
+(`poses.ts`), klädsel (`outfits.ts`) och valet av aktivitet (`activity.ts`) är rena funktioner
+som testas utan webbläsare. Figurerna är alltid påklädda: testerna i `tests/clothing.ts`
+granskar det som faktiskt ritas, också bildruta för bildruta genom hela botspelade rundor.
+
 Designen beskrivs i `docs/superpowers/specs/2026-12-12-skynda-dig-design.md`.
