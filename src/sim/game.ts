@@ -132,11 +132,11 @@ export function findAction(s: GameState): ActionTarget | null {
   return best;
 }
 
-function buildState(seed: number, phase: Phase, rng: Rng): GameState {
+function buildState(seed: number, phase: Phase, rng: Rng, roundSeconds: number): GameState {
   return {
     phase,
     seed,
-    timeLeft: CONFIG.roundSeconds,
+    timeLeft: roundSeconds,
     elapsed: 0,
     player: createPlayer(),
     tasks: createTasks(),
@@ -167,15 +167,15 @@ export class Game {
 
   constructor() {
     const rng = createRng(1);
-    this.state = buildState(1, 'menu', rng);
+    this.state = buildState(1, 'menu', rng, CONFIG.roundSeconds);
     this.parentRng = forkRng(rng);
     this.chattyRng = forkRng(rng);
   }
 
-  /** Startar en ny runda. Samma frö ger samma hinder. */
-  start(seed: number): void {
+  /** Startar en ny runda. Samma frö ger samma hinder. `roundSeconds` är tiden på klockan. */
+  start(seed: number, roundSeconds: number = CONFIG.roundSeconds): void {
     const rng = createRng(seed);
-    this.state = buildState(seed, 'playing', rng);
+    this.state = buildState(seed, 'playing', rng, roundSeconds);
     this.parentRng = forkRng(rng);
     this.chattyRng = forkRng(rng);
     this.state.events.push({ type: 'started' });

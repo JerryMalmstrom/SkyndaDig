@@ -6,6 +6,13 @@ export interface KeyValueStore {
 
 const BEST_KEY = 'skynda-dig:best';
 
+/**
+ * Reserv när rekordet inte går att spara (privat läge, full eller avstängd lagring):
+ * då minns vi det åtminstone så länge sidan är öppen. Annars skulle varje vinst
+ * se ut som ett nytt rekord.
+ */
+let memoryBest: number | null = null;
+
 /** localStorage om det går att använda, annars null (t.ex. i privat läge). */
 export function safeLocalStorage(): KeyValueStore | null {
   try {
@@ -17,7 +24,7 @@ export function safeLocalStorage(): KeyValueStore | null {
   }
 }
 
-export function loadBest(store: KeyValueStore | null): number | null {
+function readStored(store: KeyValueStore | null): number | null {
   if (!store) return null;
   try {
     const raw = store.getItem(BEST_KEY);
@@ -29,15 +36,28 @@ export function loadBest(store: KeyValueStore | null): number | null {
   }
 }
 
+/** Bästa poängen hittills: den sparade, eller den i minnet om den är högre. */
+export function loadBest(store: KeyValueStore | null): number | null {
+  const stored = readStored(store);
+  if (stored === null) return memoryBest;
+  return memoryBest === null ? stored : Math.max(stored, memoryBest);
+}
+
 /** Sparar poängen om den är ett nytt rekord. Returnerar true vid nytt rekord. */
 export function saveBest(store: KeyValueStore | null, points: number): boolean {
   if (points <= 0) return false;
   const best = loadBest(store);
   if (best !== null && points <= best) return false;
+  let saved = false;
   try {
-    store?.setItem(BEST_KEY, String(points));
+    if (store) {
+      store.setItem(BEST_KEY, String(points));
+      saved = true;
+    }
   } catch {
-    // Går det inte att spara spelar vi vidare utan rekord.
+    // Hanteras nedan.
   }
+  // Går det inte att spara minns vi rekordet tills sidan stängs.
+  if (!saved) memoryBest = points;
   return true;
 }

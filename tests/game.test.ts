@@ -128,6 +128,36 @@ describe('Game: start och klocka', () => {
   });
 });
 
+describe('Game: rundans längd', () => {
+  it('en runda är så lång som CONFIG säger om inget annat anges', () => {
+    const game = new Game();
+    game.start(1);
+    expect(game.state.timeLeft).toBe(CONFIG.roundSeconds);
+  });
+
+  it('start kan få en egen längd, och då tar tiden slut efter så många sekunder', () => {
+    const game = new Game();
+    game.start(1, 10);
+    expect(game.state.timeLeft).toBe(10);
+    expect(game.state.phase).toBe('playing');
+
+    for (let i = 0; i < 9 * 60; i++) game.update(DT, NO_INPUT);
+    expect(game.state.phase).toBe('playing');
+    for (let i = 0; i < 2 * 60; i++) game.update(DT, NO_INPUT);
+    expect(game.state.phase).toBe('lost');
+  });
+
+  it('längden påverkar inte hindren: samma frö ger samma runda', () => {
+    const short = new Game();
+    const normal = new Game();
+    short.start(42, 10);
+    normal.start(42);
+    expect(short.state.puddles).toEqual(normal.state.puddles);
+    expect(short.state.parent.schedule).toEqual(normal.state.parent.schedule);
+    expect(short.state.sock.hiddenAt).toBe(normal.state.sock.hiddenAt);
+  });
+});
+
 describe('Game: uppgifter', () => {
   it('en lugn runda går att vinna från start till dörr', () => {
     const game = calmGame();
