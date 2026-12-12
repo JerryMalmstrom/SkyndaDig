@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { botScript, connectTouch } from './bot';
 
 /** En kort runda (?tid=10) så att testerna hinner se den ta slut. */
 const SHORT_ROUND = '/?seed=1&tid=10';
@@ -42,6 +43,27 @@ async function box(locator: Locator): Promise<Box> {
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+/** Sant om `inner` ligger helt innanför ett fönster med storleken `size`. */
+const inside = (inner: Box, size: { width: number; height: number }): boolean =>
+  inner.x >= 0 && inner.y >= 0 && inner.x + inner.width <= size.width && inner.y + inner.height <= size.height;
+
+/** Samlar fel från sidan och konsolen, för tester som kräver att inga uppstår. */
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  return errors;
+}
+
+/** Låter boten (e2e/page-bot.ts) spela rundan som pågår, och väntar tills rundan är slut. */
+async function letBotPlay(page: Page, output: 'keys' | 'touch'): Promise<void> {
+  await page.addScriptTag({ content: await botScript() });
+  await page.evaluate((how) => window.__bot!.start(how), output);
+  await expect.poll(() => phase(page), { timeout: 130_000, intervals: [500] }).not.toBe('playing');
+}
+
 test('spelet laddar, startar och figuren går att styra', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -64,13 +86,29 @@ test('spelet laddar, startar och figuren går att styra', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('en uppgift går att utföra med mellanslag', async ({ page }) => {
+test('att bara hålla in mellanslag räcker inte för första uppgiften', async ({ page }) => {
   await page.goto('/?seed=1');
   await playButton(page).click();
 
   await expect(page.locator('.hud-prompt')).toBeVisible();
   await page.keyboard.down('Space');
-  // Uppgiften är ett moment: omväxlande vänster och höger medan mellanslag hålls in.
+  // Momentet har börjat, men ingenting händer förrän riktningarna används.
+  await expect.poll(async () => (await game(page)).action.mini?.kind).toBe('alternate');
+  await page.waitForTimeout(3000);
+  expect(await undressProgress(page)).toBe(0);
+  await expect(page.locator('.hud-list li.is-next')).toHaveText('Ta av utrustningen');
+  await page.keyboard.up('Space');
+});
+
+test('första uppgiften klaras med omväxlande vänster och höger medan mellanslag hålls in', async ({
+  page,
+}) => {
+  await page.goto('/?seed=1');
+  await playButton(page).click();
+
+  await expect(page.locator('.hud-prompt')).toBeVisible();
+  const start = (await game(page)).player.pos;
+  await page.keyboard.down('Space');
   // Varje tangent hålls tills spelet har räknat trycket, så att testet tål låg bildfrekvens.
   for (let i = 0; (await undressProgress(page)) < 1; i++) {
     expect(i, 'momentet borde vara klart efter tolv tryck').toBeLessThan(12);
@@ -78,11 +116,114 @@ test('en uppgift går att utföra med mellanslag', async ({ page }) => {
     const key = i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight';
     await page.keyboard.down(key);
     await expect.poll(() => undressProgress(page)).toBeGreaterThan(before);
+    // Tangenten ligger kvar en stund till: figuren ska ändå inte gå åt det hållet.
+    await page.waitForTimeout(60);
     await page.keyboard.up(key);
   }
   await expect(page.locator('.hud-list li').first()).toHaveClass(/is-done/);
+  // Riktningarna gick till momentet: figuren står kvar där den stod.
+  expect((await game(page)).player.pos).toEqual(start);
   await page.keyboard.up('Space');
   await expect(page.locator('.hud-list li.is-next')).toHaveText('Packa trunken');
+});
+
+test('momentrutan visar två pilar under kränga, och den tända byter sida efter ett tryck', async ({
+  page,
+}) => {
+  await page.goto('/?seed=1');
+  await playButton(page).click();
+
+  const prompt = page.locator('.hud-prompt');
+  const keys = prompt.locator('.mini-key');
+  const left = keys.nth(0);
+  const right = keys.nth(1);
+  await expect(prompt).toContainText('tryck ◀\uFE0E\u00A0▶\uFE0E omväxlande');
+  await expect(keys).toHaveCount(2);
+  await expect(left.locator('.mini-arrow--left')).toHaveCount(1);
+  await expect(right.locator('.mini-arrow--right')).toHaveCount(1);
+  // Innan knappen hålls in är momentet en nedtonad förhandsvisning.
+  await expect(prompt).toHaveClass(/is-idle/);
+
+  await page.keyboard.down('Space');
+  await expect(prompt).not.toHaveClass(/is-idle/);
+  // Före första trycket räknas båda hållen, så båda pilarna är tända.
+  await expect(left).toHaveClass(/is-lit/);
+  await expect(right).toHaveClass(/is-lit/);
+
+  await page.keyboard.down('ArrowLeft');
+  await expect(left).not.toHaveClass(/is-lit/);
+  await expect(right).toHaveClass(/is-lit/);
+  // Att hålla kvar tangenten ger inget nytt tryck: den tända pilen byter inte tillbaka.
+  await page.waitForTimeout(300);
+  await expect(right).toHaveClass(/is-lit/);
+  expect((await game(page)).action.mini).toMatchObject({ kind: 'alternate', count: 1 });
+  await page.keyboard.up('ArrowLeft');
+
+  await page.keyboard.down('ArrowRight');
+  await expect(left).toHaveClass(/is-lit/);
+  await expect(right).not.toHaveClass(/is-lit/);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('Space');
+});
+
+test('pratbubblor syns vid den som pratar och håller sig innanför fönstret', async ({ page }) => {
+  const size = { width: 1280, height: 720 };
+  await page.goto('/?seed=1');
+  await playButton(page).click();
+  await expect(page.locator('.hud-timer')).toBeVisible();
+  await expect(page.locator('.bubble:visible')).toHaveCount(0);
+
+  // En pöl under fötterna: spelaren halkar.
+  await page.evaluate(() => {
+    const s = window.__game!.state;
+    s.chatty.schedule = [];
+    s.parent.schedule = [];
+    s.player.pos = { x: 2, z: 0 };
+    s.puddles.puddles = [{ x: 2.2, z: 0 }];
+  });
+  await page.keyboard.down('KeyD');
+  const mine = page.locator('.bubble--player');
+  const parents = page.locator('.bubble--parent');
+  await expect(mine).toHaveText('Aj!');
+  await page.keyboard.up('KeyD');
+
+  // Föräldern tittar in medan spelaren ligger kvar mitt i rummet: hen blir sedd.
+  await page.evaluate(() => {
+    const s = window.__game!.state;
+    s.parent.phase = 'watching';
+    s.parent.phaseLeft = 8;
+  });
+  await expect(parents).toBeVisible();
+  const [mineBox, parentBox, line] = await Promise.all([
+    box(mine),
+    box(parents),
+    page.evaluate(() => window.__game!.state.parent.line),
+  ]);
+
+  await expect(parents).toHaveText(line);
+  expect(line).not.toBe('');
+  expect(inside(mineBox, size), 'spelarens bubbla är innanför fönstret').toBe(true);
+  expect(inside(parentBox, size), 'förälderns bubbla är innanför fönstret').toBe(true);
+  // Föräldern står i dörren till vänster, spelaren till höger om mitten: bubblorna likaså.
+  expect(parentBox.x + parentBox.width / 2).toBeLessThan(size.width / 2);
+  expect(mineBox.x + mineBox.width / 2).toBeGreaterThan(size.width / 2);
+  // Pratkvarnen har inte sagt något.
+  await expect(page.locator('.bubble--chatty')).toBeHidden();
+});
+
+test('en hel runda går att vinna med tangentbordet', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = collectErrors(page);
+  await page.goto('/?seed=1&tid=120');
+  await playButton(page).click();
+
+  // Boten spelar som i enhetstesterna, men trycker på riktiga tangenter.
+  await letBotPlay(page, 'keys');
+
+  expect(await phase(page)).toBe('won');
+  await expect(page.getByRole('heading', { name: 'Du hann!' })).toBeVisible();
+  await expect(page.locator('.bubble:visible')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('menyn går att starta från tangentbordet', async ({ page }) => {
@@ -352,6 +493,71 @@ test.describe('stående mobil med pekskärm', () => {
     expect(promptBox.x + promptBox.width).toBeLessThanOrEqual(390);
   });
 
+  test('momentrutan täcker varken spaken eller GÖR-knappen under kränga och pricka', async ({
+    page,
+  }) => {
+    await page.goto('/?seed=1');
+    await playButton(page).tap();
+    const prompt = page.locator('.hud-prompt');
+    await expect(prompt).toBeVisible();
+
+    const stick = await box(page.locator('.touch-stick'));
+    const button = await box(page.locator('.touch-action'));
+    const finger = { id: 1, x: button.x + button.width / 2, y: button.y + button.height / 2 };
+    const thumb = { id: 2, x: stick.x + stick.width / 2 - 40, y: stick.y + stick.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    /** Rutan ska visa ett moment som pågår, och hålla sig undan kontrollerna och skärmkanten. */
+    const expectClear = async (): Promise<void> => {
+      await expect(prompt).toHaveClass(/has-mini/);
+      await expect(prompt).not.toHaveClass(/is-idle/);
+      const promptBox = await box(prompt);
+      expect(overlaps(promptBox, stick), 'momentrutan täcker spaken').toBe(false);
+      expect(overlaps(promptBox, button), 'momentrutan täcker GÖR-knappen').toBe(false);
+      expect(inside(promptBox, { width: 390, height: 844 }), 'momentrutan är innanför skärmen').toBe(true);
+    };
+
+    // Kränga: fingret på knappen och tummen på spaken, så att momentet verkligen pågår.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger, thumb] });
+    await expect.poll(async () => (await game(page)).action.progress).toBeGreaterThan(0);
+    await expect(prompt).toContainText('Håll in GÖR och tryck');
+    await expect(prompt.locator('.mini-key')).toHaveCount(2);
+    await expectClear();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    // Pricka: första uppgiften räknas som gjord, och spelaren står vid trunken.
+    await page.evaluate(() => {
+      const s = window.__game!.state;
+      s.tasks.undress = true;
+      s.player.pos = { x: 1.5, z: -3 };
+    });
+    await expect(prompt).toContainText('Packa trunken');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    await expect.poll(async () => (await game(page)).action.mini?.kind).toBe('timing');
+    await expect(prompt).toContainText('Håll in GÖR och tryck ▼ i det gröna');
+    await expect(prompt.locator('.mini-meter--timing')).toBeVisible();
+    await expect(prompt.locator('.mini-dot')).toHaveCount(3);
+    await expectClear();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  });
+
+  test('en hel runda går att vinna med spaken och GÖR-knappen', async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = collectErrors(page);
+    await page.goto('/?seed=1&tid=120');
+    await playButton(page).tap();
+    await expect(page.locator('.touch-stick')).toBeVisible();
+
+    // Boten styr med två fingrar samtidigt: en tumme på spaken och ett finger på knappen.
+    const fingersSent = await connectTouch(page);
+    await letBotPlay(page, 'touch');
+    await fingersSent();
+
+    expect(await phase(page)).toBe('won');
+    await expect(page.getByRole('heading', { name: 'Du hann!' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test('ett finger på GÖR-knappen ger framsteg på första uppgiften', async ({ page }) => {
     await page.goto('/?seed=1');
     await playButton(page).tap();
@@ -548,7 +754,34 @@ for (const size of [
         };
       });
 
-    test('inget krockar eller hamnar utanför, och bubblan håller sig innanför skärmen', async ({
+    /**
+     * Vad som syns överst om spelarens bubbla hamnar mitt över handlingsrutan. Bubblan följer
+     * figuren, och var den hamnar beror på skärmen. Därför flyttas den hit i ett enda steg,
+     * utan att någon bildruta hinner ritas emellan, och sedan tillbaka.
+     */
+    const topmostWhenBubbleIsOverPrompt = (page: Page) =>
+      page.evaluate(() => {
+        const bubble = document.querySelector<HTMLElement>('.bubble--player')!;
+        const prompt = document.querySelector<HTMLElement>('.hud-prompt')!;
+        const before = { transform: bubble.style.transform, pointerEvents: bubble.style.pointerEvents };
+        const target = prompt.getBoundingClientRect();
+        const x = target.left + target.width / 2;
+        const y = target.top + target.height / 2;
+        bubble.style.transform = `translate(${x - bubble.offsetWidth / 2}px, ${y - bubble.offsetHeight / 2}px)`;
+        // Bubblorna släpper igenom klick. Här måste båda gå att träffa, så att det går att
+        // fråga webbläsaren vilken av dem som ligger överst.
+        bubble.style.pointerEvents = 'auto';
+        prompt.style.pointerEvents = 'auto';
+        const hit = document.elementsFromPoint(x, y);
+        const first = hit.find((el) => bubble.contains(el) || prompt.contains(el));
+        bubble.style.transform = before.transform;
+        bubble.style.pointerEvents = before.pointerEvents;
+        prompt.style.pointerEvents = '';
+        const found = { bubble: hit.some((el) => bubble.contains(el)), prompt: hit.some((el) => prompt.contains(el)) };
+        return { found, topmost: first && bubble.contains(first) ? 'bubble' : 'prompt' };
+      });
+
+    test('inget krockar eller hamnar utanför, och bubblan håller sig innanför skärmen och under handlingsrutan', async ({
       page,
     }) => {
       await page.goto('/?seed=1');
@@ -571,6 +804,11 @@ for (const size of [
       expect(bubbleBox.y).toBeGreaterThanOrEqual(0);
       expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(size.width);
       expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(size.height);
+      // Bubblan ligger i ett lager under handlingsrutan: hamnar den där täcker den ingenting.
+      expect(await topmostWhenBubbleIsOverPrompt(page)).toEqual({
+        found: { bubble: true, prompt: true },
+        topmost: 'prompt',
+      });
       await expect(parts.tipset).toContainText('Alla duschar är upptagna');
       await expect(parts.handlingsrutan).toContainText('Leta i hörnet vid dörren');
       await expect(parts.checklistan.locator('li.is-next')).toHaveText('Duscha');

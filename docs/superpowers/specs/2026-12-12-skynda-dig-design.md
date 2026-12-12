@@ -52,21 +52,28 @@ Detta är ett krav, inte en stilfråga:
 ### 4.1 Uppgifter
 
 Uppgifterna görs i ordning. En uppgift utförs genom att stå vid rätt plats och hålla in
-handlingsknappen tills förloppsringen är full. Släpper man knappen nollställs förloppet.
+handlingsknappen. Fem av uppgifterna är korta moment där man dessutom använder riktningarna
+medan knappen hålls in; de övriga klaras genom att hålla in knappen tills förloppsringen är
+full. Släpper man knappen nollställs förloppet.
 
-Två saker är avsiktliga. En handling fortsätter så länge man håller in knappen och är inom
-räckhåll, även om man rör sig lite. Att bli påkommen av föräldern eller den pratglada
-lagkamraten avbryter pågående handling, och den börjar om från början.
+> **Ändrat:** momenten och deras regler beskrivs i
+> `2026-12-12-minispel-och-pratbubblor-design.md` (avsnitt 2 och 3), som gäller före det här
+> avsnittet. Kolumnen "Så görs den" nedan är en sammanfattning.
 
-| # | Uppgift | Plats | Tid | Villkor |
+Två saker är avsiktliga. En handling där man bara håller in fortsätter så länge man håller in
+knappen och är inom räckhåll, även om man rör sig lite; under ett moment står figuren still.
+Att bli påkommen av föräldern eller den pratglada lagkamraten avbryter pågående handling, och
+den börjar om från början.
+
+| # | Uppgift | Plats | Så görs den | Villkor |
 |---|---|---|---|---|
-| 1 | Ta av utrustningen | Egen plats på bänken | 4 s | – |
-| 2 | Packa trunken | Egen trunk | 2 s | Uppgift 1 klar |
-| 3 | Hämta handduken | Egen väska | 1 s | Frivillig, före duschen |
-| 4 | Duscha | Ledigt duschbås | 8 s | Uppgift 2 klar |
-| 5 | Torka sig | Egen plats | 2 s med handduk, 6 s utan | Uppgift 4 klar |
-| 6 | Klä på sig | Egen plats | 4 s | Uppgift 5 klar, båda strumporna hittade |
-| 7 | Ta väska och klubba | Egen plats | 1 s | Uppgift 6 klar |
+| 1 | Ta av utrustningen | Egen plats på bänken | Moment: kränga (12 tryck vänster/höger) | – |
+| 2 | Packa trunken | Egen trunk | Moment: pricka (3 träffar) | Uppgift 1 klar |
+| 3 | Hämta handduken | Egen väska | Håll in 1 s | Frivillig, före duschen |
+| 4 | Duscha | Ledigt duschbås | Moment: lagom varmt (6 s i det gröna) | Uppgift 2 klar |
+| 5 | Torka sig | Egen plats | Moment: gnugga (8 tryck upp/ned med handduk, 20 utan) | Uppgift 4 klar |
+| 6 | Klä på sig | Egen plats | Moment: rätt ordning (3 rader med 3 pilar) | Uppgift 5 klar, båda strumporna hittade |
+| 7 | Ta väska och klubba | Egen plats | Håll in 1 s | Uppgift 6 klar |
 | 8 | Springa ut | Dörren | direkt | Uppgift 7 klar |
 
 En checklista i hörnet visar alla uppgifter och markerar nästa. Platsen för nästa uppgift
@@ -75,8 +82,8 @@ själv först (leta strumpa, vänta på ledig dusch); då visas ett kort tips i 
 
 ### 4.2 Handduken
 
-Handduken är frivillig. Duschar man utan handduk tar det 6 sekunder att torka sig i stället
-för 2, och man går miste om handduksbonusen. Det ger spelaren ett litet eget val och en
+Handduken är frivillig. Duschar man utan handduk krävs 20 tryck för att torka sig i stället
+för 8, och man går miste om handduksbonusen. Det ger spelaren ett litet eget val och en
 tydlig läxa andra rundan.
 
 ### 4.3 Vinst och förlust
@@ -115,8 +122,8 @@ samma hinder på alla skärmar.
 - När ett bås blir ledigt står det ledigt i minst 3 sekunder. Därefter kan en lagkamrat ta
   det (slumpat, i snitt var 10:e sekund per ledigt bås) och duschar då i 8–15 sekunder.
 - Ånga ovanför båset och en röd eller grön lampa på dörren visar om det är upptaget.
-- Medan spelaren duschar kan vattnet bli kallt en gång per runda (40 % chans): förloppet
-  pausas i 2 sekunder och en pratbubbla visar "Brr! Kallt!".
+- Medan spelaren duschar kan vattnet bli kallt en gång per runda (40 % chans): temperaturen
+  i momentet hoppar till den kalla änden och en pratbubbla vid båset visar "Brr, kallt!".
 
 ### 5.2 Försvunna strumpor
 
@@ -163,9 +170,20 @@ samma hinder på alla skärmar.
 |---|---|---|
 | Röra sig | WASD eller piltangenter | Virtuell joystick, vänster tumme |
 | Gå försiktigt | Håll Shift | Dra joysticken mindre än 60 % |
-| Utföra uppgift | Håll mellanslag eller E | Håll handlingsknappen, höger tumme |
+| Utföra uppgift | Håll mellanslag eller E | Håll handlingsknappen (GÖR), höger tumme |
+| Spela ett moment | Håll mellanslag eller E och tryck WASD eller piltangenter | Håll GÖR och för joysticken |
+
+Medan handlingsknappen hålls in och ett moment pågår står figuren still, och riktningarna går
+till momentet. Släpper man knappen avbryts momentet och man kan springa igen. Reglerna står i
+`2026-12-12-minispel-och-pratbubblor-design.md`, avsnitt 2.
 
 Touchkontrollerna visas bara på enheter med pekskärm.
+
+### 6.1 Pratbubblor
+
+Repliker visas som pratbubblor ovanför den som säger dem (spelaren, föräldern eller den
+pratglada lagkamraten) och följer figuren i 3 sekunder. Se
+`2026-12-12-minispel-och-pratbubblor-design.md`, avsnitt 4.3.
 
 ## 7. Värld och utseende
 
@@ -201,7 +219,9 @@ src/
     player.ts        rörelse, kollision, fastnad/halkad
     tasks.ts         uppgiftslistan och dess regler
     scoring.ts       poäng och stjärnor
-    game.ts          knyter ihop allt: update(dt, input), faser, händelser
+    game.ts          knyter ihop allt: update(dt, input), faser, händelser, moment
+    minigames.ts     momentens regler som rena funktioner
+    direction.ts     riktning och riktningstryck ur InputState
     guide.ts         var pilen ska peka och vilket tips som ska visas
     obstacles/
       showers.ts     fulla duschar
@@ -223,7 +243,9 @@ src/
     input.ts         slår ihop tangentbord och touch
   ui/                HTML och CSS ovanpå 3D-vyn
     base.css         sidans grundlayout
-    hud.ts, hud.css  klocka, checklista, förloppsring, tips, pratbubblor
+    hud.ts, hud.css  klocka, checklista, handlingsruta med förloppsring, tips
+    minigame.ts, minigame.css  momentrutan i handlingsrutan
+    bubbles.ts, bubbles.css    pratbubblor som följer den som pratar
     menu.ts          startmeny
     result.ts        resultatskärm
     screens.css      gemensam stil för meny och resultat
@@ -262,7 +284,8 @@ src/
   villkor, varje hinder, kollision, poäng. Speltester kör hela rundor med skriptad inmatning.
   Dessutom testas tangentbordets översättning, lagringen av rekord och HUD:ens textlogik.
 - **Röktest (Playwright)**: sidan laddar utan konsolfel, startmenyn visas, en runda går att
-  starta, figuren flyttar sig när en tangent trycks och en uppgift går att utföra.
+  starta, figuren flyttar sig när en tangent trycks och en uppgift går att utföra. En bot
+  spelar dessutom hela rundor i webbläsaren, med tangentbord och med pekskärm.
 - **Skärmbilder** (`npm run screenshot`) för att granska utseendet på dator och mobil.
 - **Manuell speltest** i slutet för känsla och balansering.
 
