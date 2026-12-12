@@ -389,6 +389,24 @@ describe('GameView', () => {
       expect(curtains.map((curtain) => curtain.scale.z)).toEqual([CURTAIN_OPEN, CURTAIN_OPEN, 1]);
     });
 
+    it('skorna vid bänken kan inte förväxlas med den röda strumpan', () => {
+      const { scene } = setup();
+      const hueOf = (object: THREE.Object3D): number => {
+        const material = (object as THREE.Mesh).material as THREE.MeshLambertMaterial;
+        return material.color.getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+      };
+      const sockHue = hueOf(part(scene, 'strumpa'));
+      const shoes: THREE.Object3D[] = [];
+      scene.traverse((object) => {
+        if (object.name === 'sko') shoes.push(object);
+      });
+      expect(shoes).toHaveLength(4);
+      for (const shoe of shoes) {
+        const apart = Math.abs(hueOf(shoe) - sockHue);
+        expect(Math.min(apart, 360 - apart)).toBeGreaterThan(90);
+      }
+    });
+
     it('väggklockans visare går ett varv på en runda', () => {
       const { scene, view, state } = setup();
       const hand = part(scene, 'klockvisare');

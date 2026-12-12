@@ -351,8 +351,9 @@ export function buildRoom(): RoomView {
   group.add(buildHooks(), buildTiles());
   const clock = buildClock();
   group.add(clock.group);
-  // Skor intill norra bänken, där ingen uppgift utförs.
-  group.add(buildShoes(-2.4, BENCH_NORTH.maxZ + 0.16, 0x0f172a), buildShoes(2.4, BENCH_NORTH.maxZ + 0.16, 0xdc2626));
+  // Skor intill norra bänken, där ingen uppgift utförs. Inga röda: strumpan som ska hittas är
+  // röd, och ett av gömställena ligger strax intill.
+  group.add(buildShoes(-2.4, BENCH_NORTH.maxZ + 0.16, 0x0f172a), buildShoes(2.4, BENCH_NORTH.maxZ + 0.16, 0x0891b2));
 
   // Spelarens egen plats: en färgad dyna på bänken och en skylt på väggen.
   const cushion = part(roundedBox(1.1, 0.06, 0.6, 0.03), COLORS.mySpot, 'dyna');
