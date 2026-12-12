@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../src/config';
+import { activityOf, playerFrame, REACTION_SECONDS } from '../src/render/activity';
+import { isCoreClothed, lookFor, SKIN, type Palette } from '../src/render/outfits';
+import { Game, type GameState } from '../src/sim/game';
+import type { TaskId } from '../src/sim/tasks';
+import { playRound } from './bot-player';
+
+const PALETTE: Palette = { jersey: 0x2563eb, hoodie: 0xf59e0b, skin: SKIN };
+
+function newState(done: readonly TaskId[] = []): GameState {
+  const game = new Game();
+  game.start(3);
+  for (const task of done) game.state.tasks[task] = true;
+  return game.state;
+}
+
+/** Låtsas att spelaren håller på med en handling och har kommit `progress` (0–1). */
+function doing(state: GameState, key: string, progress: number): void {
+  state.action = { key, label: '', progress: progress * 4, duration: 4 };
+}
+
+describe('activityOf', () => {
+  it('ingen handling ger ingen aktivitet', () => {
+    expect(activityOf(newState())).toEqual({ kind: 'none', progress: 0 });
+  });
+
+  it.each([
+    ['task:undress:-', 'undress'],
+    ['task:packTrunk:-', 'packTrunk'],
+    ['task:towel:-', 'towel'],
+    ['task:dress:-', 'dress'],
+    ['task:grabBag:-', 'grabBag'],
+    ['search:4', 'search'],
+  ] as const)('handlingen %s visas som %s, med samma framsteg', (key, kind) => {
+    const state = newState();
+    doing(state, key, 0.25);
+    expect(activityOf(state)).toEqual({ kind, progress: 0.25 });
+  });
+
+  it('torkar sig med handduk om den är hämtad, annars utan', () => {
+    const withTowel = newState(['undress', 'packTrunk', 'towel', 'shower']);
+    doing(withTowel, 'task:dry:-', 0.5);
+    expect(activityOf(withTowel).kind).toBe('dryWithTowel');
+    const without = newState(['undress', 'packTrunk', 'shower']);
+    doing(without, 'task:dry:-', 0.5);
+    expect(activityOf(without).kind).toBe('dryWithoutTowel');
+  });
+
+  it('duschen har ingen aktivitet: spelaren ritas inte i båset', () => {
+    const state = newState(['undress', 'packTrunk']);
+    doing(state, 'task:shower:1', 0.5);
+    expect(activityOf(state).kind).toBe('none');
+  });
+
+  it('framsteget hålls mellan 0 och 1', () => {
+    const state = newState();
+    state.action = { key: 'task:undress:-', label: '', progress: 9, duration: 4 };
+    expect(activityOf(state).progress).toBe(1);
+  });
+
+  it('en reaktion visas en kort stund efter en genomsökning, men inte under en ny handling', () => {
+    const state = newState();
+    expect(activityOf(state, { kind: 'shrug', age: REACTION_SECONDS / 2 })).toEqual({
+      kind: 'shrug',
+      progress: 0.5,
+    });
+    expect(activityOf(state, { kind: 'holdUp', age: REACTION_SECONDS + 0.1 }).kind).toBe('none');
+    doing(state, 'search:1', 0.3);
+    expect(activityOf(state, { kind: 'shrug', age: 0.1 }).kind).toBe('search');
+  });
+});
+
+describe('playerFrame', () => {
+  it('spelaren syns utom i duschbåset', () => {
+    const state = newState(['undress', 'packTrunk']);
+    expect(playerFrame(state, 1, PALETTE).visible).toBe(true);
+    for (const booth of [0, 1, 2]) {
+      state.player.inBooth = booth;
+      expect(playerFrame(state, 1, PALETTE).visible, `bås ${booth}`).toBe(false);
+    }
+  });
+
+  it('klädseln följer uppgifterna när inget ombyte pågår', () => {
+    expect(playerFrame(newState(), 1, PALETTE).look).toEqual(lookFor('gear', PALETTE));
+    expect(playerFrame(newState(['undress']), 1, PALETTE).look).toEqual(lookFor('baseLayer', PALETTE));
+    const towel = newState(['undress', 'packTrunk', 'towel', 'shower']);
+    expect(playerFrame(towel, 1, PALETTE).look).toEqual(lookFor('towel', PALETTE));
+  });
+
+  it('under avklädningen åker delarna av en i taget', () => {
+    const state = newState();
+    doing(state, 'task:undress:-', 0.3);
+    const look = playerFrame(state, 1, PALETTE).look;
+    expect(look.show.helmet).toBe(false);
+    expect(look.show.shoulderPads).toBe(true);
+  });
+
+  it('klär på sig från handduk om hen har en, annars från underställ', () => {
+    const withTowel = newState(['undress', 'packTrunk', 'towel', 'shower', 'dry']);
+    doing(withTowel, 'task:dress:-', 0.5);
+    expect(playerFrame(withTowel, 1, PALETTE).look.show.towel).toBe(true);
+    const without = newState(['undress', 'packTrunk', 'shower', 'dry']);
+    doing(without, 'task:dress:-', 0.5);
+    expect(playerFrame(without, 1, PALETTE).look.show.towel).toBe(false);
+  });
+
+  it('springer bara medan rundan pågår', () => {
+    const state = newState();
+    state.player.moving = true;
+    state.player.running = true;
+    const stride = (s: GameState): number => Math.abs(playerFrame(s, 0.1, PALETTE).pose.hipL);
+    expect(stride(state)).toBeGreaterThan(0.2);
+    for (const phase of ['won', 'lost'] as const) {
+      state.phase = phase;
+      expect(stride(state), phase).toBeLessThan(0.01);
+    }
+  });
+
+  it('halkar: ligger på rygg mitt i halkningen och står igen efteråt', () => {
+    const state = newState();
+    state.player.stunKind = 'slip';
+    state.player.stunLeft = CONFIG.puddles.slipSeconds / 2;
+    expect(playerFrame(state, 1, PALETTE).pose.bodyPitch).toBeCloseTo(-Math.PI / 2);
+    state.player.stunKind = 'none';
+    state.player.stunLeft = 0;
+    expect(playerFrame(state, 1, PALETTE).pose.bodyPitch).toBe(0);
+  });
+
+  it('halkningen går före en pågående handling', () => {
+    const state = newState();
+    doing(state, 'task:undress:-', 0.5);
+    state.player.stunKind = 'slip';
+    state.player.stunLeft = CONFIG.puddles.slipSeconds / 2;
+    expect(playerFrame(state, 1, PALETTE).pose.bodyPitch).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('den som blir påkommen tittar ned', () => {
+    const state = newState();
+    state.player.stunKind = 'talk';
+    state.player.stunLeft = 2;
+    expect(playerFrame(state, 1, PALETTE).pose.headPitch).toBeGreaterThan(0.2);
+  });
+
+  it('handduken ligger över axeln från att den hämtats tills duschen är klar', () => {
+    const fetched = newState(['undress', 'packTrunk', 'towel']);
+    expect(playerFrame(fetched, 1, PALETTE).carry.shoulderTowel).toBe(true);
+    const showered = newState(['undress', 'packTrunk', 'towel', 'shower']);
+    expect(playerFrame(showered, 1, PALETTE).carry.shoulderTowel).toBe(false);
+    expect(playerFrame(newState(['undress']), 1, PALETTE).carry.shoulderTowel).toBe(false);
+  });
+
+  it('väskan och klubban bärs när de är tagna, och från slutet av själva tagandet', () => {
+    const dressed = newState(['undress', 'packTrunk', 'shower', 'dry', 'dress']);
+    expect(playerFrame(dressed, 1, PALETTE).carry.bag).toBe(false);
+    doing(dressed, 'task:grabBag:-', 0.3);
+    expect(playerFrame(dressed, 1, PALETTE).carry.bag).toBe(false);
+    doing(dressed, 'task:grabBag:-', 0.7);
+    expect(playerFrame(dressed, 1, PALETTE).carry.bag).toBe(true);
+    const taken = newState(['undress', 'packTrunk', 'shower', 'dry', 'dress', 'grabBag']);
+    expect(playerFrame(taken, 1, PALETTE).carry.bag).toBe(true);
+  });
+
+  it('strumpan hålls upp bara när den just har hittats', () => {
+    const state = newState();
+    expect(playerFrame(state, 1, PALETTE, { kind: 'holdUp', age: 0.2 }).carry.sock).toBe(true);
+    expect(playerFrame(state, 1, PALETTE, { kind: 'shrug', age: 0.2 }).carry.sock).toBe(false);
+    expect(playerFrame(state, 1, PALETTE).carry.sock).toBe(false);
+  });
+
+  // Barnanpassning genom en hel runda: i varje bildruta är kärnan påklädd, och spelaren
+  // syns inte i något bås.
+  it.each([1, 2, 3, 4, 5, 6])('är påklädd i varje bildruta av en hel runda (frö %i)', (seed) => {
+    let frames = 0;
+    const kinds = new Set<string>();
+    playRound(seed, 1 / 30, (state) => {
+      const frame = playerFrame(state, state.elapsed, PALETTE);
+      frames++;
+      kinds.add(frame.activity.kind);
+      expect(isCoreClothed(frame.look, PALETTE.skin), `bild ${frames}`).toBe(true);
+      expect(frame.visible, `bild ${frames}`).toBe(state.player.inBooth === null);
+    });
+    expect(frames).toBeGreaterThan(300);
+    // Rundan gick igenom ombytena, inte bara stod still.
+    for (const kind of ['undress', 'packTrunk', 'dress', 'grabBag', 'search']) {
+      expect(kinds, kind).toContain(kind);
+    }
+  });
+});
