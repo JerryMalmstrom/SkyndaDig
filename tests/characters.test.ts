@@ -181,6 +181,27 @@ describe('figuren visas aldrig naken', () => {
     expect(nakedParts(character.group)).toEqual([]);
   });
 
+  it('ordningen mellan klädsel och pose spelar ingen roll', () => {
+    const wild = pose({ hipL: 1.5, hipR: -1.5, lean: 1.2, twist: 1, kneeL: 2, bodyY: -0.3 });
+    // Posen sätts i underställ, och sedan byts klädseln utan att posen sätts igen.
+    const character = newCharacter();
+    character.setOutfit('baseLayer');
+    character.setPose(wild);
+    expect(nakedParts(character.group)).toEqual([]);
+    character.setOutfit('towel');
+    expect(nakedParts(character.group)).toEqual([]);
+    // Samma sak mitt i ett ombyte, där handduken kommer med ett utseende i stället för ett läge.
+    character.setOutfit('baseLayer');
+    character.setLook(dressLook('towel', 0.5, PALETTE));
+    expect(nakedParts(character.group)).toEqual([]);
+
+    // Och åt andra hållet: när handduken är av får figuren tillbaka hela sin pose.
+    const hip = (): number => named(character.group, 'lår')[0].parent!.rotation.x;
+    const inTowel = hip();
+    character.setOutfit('clothes');
+    expect(Math.abs(hip())).toBeGreaterThan(Math.abs(inTowel) + 1);
+  });
+
   // Granskningen själv: den ska slå larm när något faktiskt är fel.
   describe('granskningen slår larm', () => {
     const paint = (character: ReturnType<typeof newCharacter>, name: string, color: number): void => {

@@ -11,7 +11,7 @@ import {
   type Look,
   type Palette,
 } from './outfits';
-import { towelSafe, type Pose } from './poses';
+import { STAND, towelSafe, type Pose } from './poses';
 import { buildRig } from './rig';
 import { capsule, dome, part, roundedBox, tube } from './shapes';
 
@@ -112,6 +112,13 @@ export function createCharacter(options: CharacterOptions): CharacterView {
   rig.torso.add(pack);
 
   let wearingTowel = false;
+  /** Den senast begärda posen, som den var innan handduken begränsade den. */
+  let lastPose: Pose = STAND;
+
+  const applyPose = (): void => {
+    // I handduk hålls stegen korta och ryggen rak, så att bål och lår stannar innanför den.
+    rig.applyPose(wearingTowel ? towelSafe(lastPose) : lastPose);
+  };
 
   const setLook = (look: Look): void => {
     for (const id of BODY_PARTS) {
@@ -120,12 +127,16 @@ export function createCharacter(options: CharacterOptions): CharacterView {
     for (const garment of GARMENTS) {
       for (const object of rig.garments[garment]) object.visible = look.show[garment];
     }
+    // Kommer handduken på eller av läggs posen om, så att det inte spelar någon roll om
+    // klädseln eller posen sätts först.
+    const changed = wearingTowel !== look.show.towel;
     wearingTowel = look.show.towel;
+    if (changed) applyPose();
   };
 
   const setPose = (pose: Pose): void => {
-    // I handduk hålls stegen korta och ryggen rak, så att bål och lår stannar innanför den.
-    rig.applyPose(wearingTowel ? towelSafe(pose) : pose);
+    lastPose = pose;
+    applyPose();
   };
 
   const setCarry = (carry: Carry): void => {
