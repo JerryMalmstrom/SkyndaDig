@@ -37,6 +37,18 @@ export const CONFIG = {
     coldAtMax: 0.7,
   },
   sock: { searchSeconds: 1 },
+  // Momenten: det man gör medan GÖR-knappen hålls in.
+  minigames: {
+    undressPresses: 12,
+    dryPressesWithTowel: 8,
+    dryPressesWithoutTowel: 20,
+    // Pricka. zoneWidth är det gröna fältets andel av mätaren, mitt på.
+    timing: { sweepSeconds: 0.8, zoneWidth: 0.3, hits: 3, missBlock: 0.4 },
+    // Lagom varmt. Farterna är andel av mätaren per sekund.
+    balance: { zoneWidth: 0.4, seconds: 6, driftSpeed: 0.28, steerSpeed: 0.6, driftMin: 0.6, driftMax: 1.6 },
+    // Rätt ordning.
+    sequence: { rows: 3, length: 3 },
+  },
   parent: {
     visits: 2,
     earliest: 10,
