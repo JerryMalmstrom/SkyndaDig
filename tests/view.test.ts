@@ -288,22 +288,105 @@ describe('GameView', () => {
       expect(lid.rotation.x).toBeCloseTo(0);
     });
 
-    it('draperiet dras för när ett bås är upptaget och undan när det blir ledigt', () => {
-      const { scene, view, state } = setup();
+    const curtainsIn = (scene: THREE.Scene): THREE.Object3D[] => {
       const curtains: THREE.Object3D[] = [];
       scene.traverse((object) => {
         if (object.name === 'draperi') curtains.push(object);
       });
       expect(curtains).toHaveLength(3);
+      return curtains;
+    };
+    const occupy = (state: GameState, busy: number | null): void => {
       state.showers.booths.forEach((booth, i) => {
-        booth.occupant = i === 0 ? 'npc' : 'none';
+        booth.occupant = i === busy ? 'npc' : 'none';
       });
-      for (let i = 0; i < 60; i++) view.sync(state, i / 30);
+    };
+
+    it('draperiet dras för när ett bås är upptaget och undan när det blir ledigt', () => {
+      const { scene, view, state } = setup();
+      const curtains = curtainsIn(scene);
+      occupy(state, null);
+      view.reset(state);
+      view.sync(state, 0);
+      occupy(state, 0);
+      for (let i = 1; i <= 60; i++) view.sync(state, i / 30);
       expect(curtains[0].scale.z).toBeCloseTo(1, 2);
       expect(curtains[1].scale.z).toBeCloseTo(CURTAIN_OPEN, 2);
-      state.showers.booths[0].occupant = 'none';
-      for (let i = 0; i < 60; i++) view.sync(state, 2 + i / 30);
+      occupy(state, null);
+      for (let i = 1; i <= 60; i++) view.sync(state, 2 + i / 30);
       expect(curtains[0].scale.z).toBeCloseTo(CURTAIN_OPEN, 2);
+    });
+
+    it('draperiet glider gradvis, inte i ett hopp', () => {
+      const { scene, view, state } = setup();
+      const curtains = curtainsIn(scene);
+      occupy(state, null);
+      view.reset(state);
+      view.sync(state, 0);
+      occupy(state, 0);
+      view.sync(state, 1 / 60);
+      expect(curtains[0].scale.z).toBeGreaterThan(CURTAIN_OPEN);
+      expect(curtains[0].scale.z).toBeLessThan(CURTAIN_OPEN + 0.3 * (1 - CURTAIN_OPEN));
+    });
+
+    it('draperiet glider lika fort oavsett bildfrekvens', () => {
+      // Samma halva sekund ritad med 30, 60 och 144 bilder per sekund.
+      const after = (fps: number): number => {
+        const { scene, view, state } = setup();
+        const curtains = curtainsIn(scene);
+        occupy(state, null);
+        view.reset(state);
+        view.sync(state, 10);
+        occupy(state, 0);
+        const frames = Math.round(0.15 * fps);
+        for (let i = 1; i <= frames; i++) view.sync(state, 10 + (i * 0.15) / frames);
+        return curtains[0].scale.z;
+      };
+      const reference = after(60);
+      expect(reference).toBeGreaterThan(CURTAIN_OPEN + 0.5 * (1 - CURTAIN_OPEN));
+      expect(reference).toBeLessThan(1 - 0.05 * (1 - CURTAIN_OPEN));
+      expect(after(30)).toBeCloseTo(reference, 6);
+      expect(after(144)).toBeCloseTo(reference, 6);
+    });
+
+    it('draperiet står still när tiden står still, och hoppar inte efter ett långt uppehåll', () => {
+      const { scene, view, state } = setup();
+      const curtains = curtainsIn(scene);
+      occupy(state, null);
+      view.reset(state);
+      view.sync(state, 5);
+      occupy(state, 0);
+      // Samma tid en gång till, och tid som går bakåt: ingen rörelse.
+      view.sync(state, 5);
+      view.sync(state, 4);
+      expect(curtains[0].scale.z).toBe(CURTAIN_OPEN);
+      // En bild efter en lång paus (fliken i bakgrunden) räknas som högst 0,1 s.
+      view.sync(state, 60);
+      expect(curtains[0].scale.z).toBeGreaterThan(CURTAIN_OPEN);
+      expect(curtains[0].scale.z).toBeLessThan(1 - 0.1 * (1 - CURTAIN_OPEN));
+    });
+
+    it('en ny runda ställer draperierna i rätt läge direkt', () => {
+      const { scene, view, state } = setup();
+      const curtains = curtainsIn(scene);
+      occupy(state, 0);
+      for (let i = 0; i <= 60; i++) view.sync(state, i / 30);
+      expect(curtains[0].scale.z).toBeCloseTo(1, 2);
+
+      // Nästa runda börjar med alla bås lediga: draperiet ska inte glida undan först då.
+      const game = new Game();
+      game.start(8);
+      occupy(game.state, null);
+      view.reset(game.state);
+      expect(curtains.map((curtain) => curtain.scale.z)).toEqual([CURTAIN_OPEN, CURTAIN_OPEN, CURTAIN_OPEN]);
+
+      // Och är ett bås upptaget när rundan byggs upp är draperiet fördraget från början.
+      occupy(game.state, 2);
+      view.reset(game.state);
+      expect(curtains.map((curtain) => curtain.scale.z)).toEqual([CURTAIN_OPEN, CURTAIN_OPEN, 1]);
+      // Första bilden efteråt flyttar ingenting, hur lång tid som än gått sedan förra rundan.
+      view.sync(game.state, 500);
+      expect(curtains.map((curtain) => curtain.scale.z)).toEqual([CURTAIN_OPEN, CURTAIN_OPEN, 1]);
     });
 
     it('väggklockans visare går ett varv på en runda', () => {
@@ -348,6 +431,27 @@ describe('GameView', () => {
       expect(isDrawn(sock)).toBe(true);
       view.sync(state, 4);
       expect(isDrawn(sock)).toBe(false);
+    });
+
+    it('en gammal händelse väcker inte reaktionen igen när rundan är slut', () => {
+      const { scene, view, state } = setup();
+      const sock = part(playerFigure(scene), 'strumpa i handen');
+      // Simuleringen står still efter rundans slut, så händelsen ligger kvar i varje bildruta.
+      state.events = [{ type: 'sockFound' }];
+      view.sync(state, 1);
+      expect(isDrawn(sock)).toBe(true);
+      state.phase = 'won';
+      view.sync(state, 1.3);
+      expect(isDrawn(sock)).toBe(true);
+      for (let time = 1.4; time < 6; time += 0.1) view.sync(state, time);
+      expect(isDrawn(sock)).toBe(false);
+
+      // Och en händelse som dyker upp först efter slutet väcker ingen reaktion alls.
+      const fresh = setup();
+      fresh.state.phase = 'lost';
+      fresh.state.events = [{ type: 'sockFound' }];
+      fresh.view.sync(fresh.state, 1);
+      expect(isDrawn(part(playerFigure(fresh.scene), 'strumpa i handen'))).toBe(false);
     });
   });
 

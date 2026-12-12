@@ -21,6 +21,11 @@ import {
 } from './props';
 import { buildRoom, CURTAIN_OPEN, SPLASH_COLD, SPLASH_WARM, type RoomView } from './room';
 
+/** Hur fort draperiet glider mot sitt läge (per sekund): 95 % av vägen på en kvarts sekund. */
+const CURTAIN_RATE = 12;
+/** Längsta tid som en bildruta får räknas som, så att draperiet inte hoppar efter ett uppehåll. */
+const MAX_FRAME_SECONDS = 0.1;
+
 const LAMP_FREE = 0x22c55e;
 const LAMP_BUSY = 0xef4444;
 
@@ -48,6 +53,8 @@ export class GameView {
   private readonly puddles = new THREE.Group();
   /** Reaktionen efter senaste genomsökningen, och när den började. */
   private reaction: { kind: Reaction['kind']; since: number } | null = null;
+  /** Tiden vid förra anropet till `sync`, eller null om inget har ritats sedan `reset`. */
+  private lastTime: number | null = null;
 
   constructor(scene: THREE.Scene) {
     this.room = buildRoom();
@@ -128,15 +135,28 @@ export class GameView {
     this.sock.position.x = hiding.sock.x;
     this.sock.position.z = hiding.sock.z;
     this.reaction = null;
+    // Draperierna ställs direkt i rundans läge: de ska inte glida dit i första bildrutan.
+    state.showers.booths.forEach((booth, i) => {
+      this.room.booths[i].curtain.scale.z = booth.occupant !== 'none' ? 1 : CURTAIN_OPEN;
+    });
+    this.lastTime = null;
   }
 
   sync(state: GameState, time: number): void {
     const playing = state.phase === 'playing';
+    // Tiden sedan förra bildrutan. Står tiden still eller går bakåt (ny runda) rör sig inget.
+    const dt =
+      this.lastTime === null ? 0 : Math.min(MAX_FRAME_SECONDS, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
 
     // Efter en genomsökning reagerar spelaren en kort stund: axelryckning eller strumpan i luften.
-    for (const event of state.events) {
-      if (event.type === 'searchedEmpty') this.reaction = { kind: 'shrug', since: time };
-      if (event.type === 'sockFound') this.reaction = { kind: 'holdUp', since: time };
+    // Händelserna läses bara medan rundan pågår: efteråt står simuleringen still, och då ligger
+    // den sista bildrutans händelser kvar och skulle väcka reaktionen om och om igen.
+    if (playing) {
+      for (const event of state.events) {
+        if (event.type === 'searchedEmpty') this.reaction = { kind: 'shrug', since: time };
+        if (event.type === 'sockFound') this.reaction = { kind: 'holdUp', since: time };
+      }
     }
     if (this.reaction && time - this.reaction.since >= REACTION_SECONDS) this.reaction = null;
     const reaction: Reaction | null = this.reaction
@@ -183,7 +203,8 @@ export class GameView {
       });
       // Draperiet glider för när båset blir upptaget och undan när det blir ledigt.
       const wanted = busy ? 1 : CURTAIN_OPEN;
-      view.curtain.scale.z += (wanted - view.curtain.scale.z) * 0.2;
+      // Andelen av vägen som hinns på `dt` beror bara på tiden, inte på bildfrekvensen.
+      view.curtain.scale.z += (wanted - view.curtain.scale.z) * (1 - Math.exp(-CURTAIN_RATE * dt));
       view.splash.visible = busy;
       view.splash.children.forEach((drop) => {
         drop.position.y = 2.25 + Math.abs(Math.sin(time * 7 + (drop.userData.phase as number))) * 0.3;
