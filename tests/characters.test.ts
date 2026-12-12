@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createCharacter, slipAmount } from '../src/render/characters';
+import { createCharacter, SKIN, slipAmount, type CharacterView } from '../src/render/characters';
+import type { Outfit } from '../src/sim/tasks';
+import { isSkinColored, nakedParts } from './clothing';
 
 const OPTIONS = { jersey: 0x2563eb, hair: 0x92400e };
 
@@ -143,5 +145,138 @@ describe('figurens poser', () => {
     character.setPose('stand');
     expect(body.rotation.x).toBe(0);
     expect(body.position.y).toBe(0);
+  });
+});
+
+// Barnanpassning: figurerna visas aldrig nakna. Bålen och låren ska alltid vara klädda,
+// antingen i en färg som inte är hudfärg eller helt innanför en synlig handduk.
+describe('figuren visas aldrig naken', () => {
+  const OUTFITS: readonly Outfit[] = ['gear', 'baseLayer', 'towel', 'clothes'];
+  /** Ett helt steg: benen svänger med sin(11 · tid), som har perioden 0,57 s. */
+  const STEP_TIMES = Array.from({ length: 60 }, (_, i) => i * 0.01);
+
+  function dressed(outfit: Outfit): CharacterView {
+    const character = createCharacter(OPTIONS);
+    character.setOutfit(outfit);
+    return character;
+  }
+
+  const partOf = (character: CharacterView, name: string): THREE.Mesh => {
+    const object = character.group.getObjectByName(name);
+    if (!(object instanceof THREE.Mesh)) throw new Error(`figuren saknar delen ${name}`);
+    return object;
+  };
+
+  it('hudfärgen i testerna är den som figuren ritas med', () => {
+    const character = createCharacter(OPTIONS);
+    const head = partOf(character, 'huvud');
+    expect((head.material as THREE.MeshLambertMaterial).color.getHex()).toBe(SKIN);
+  });
+
+  it('granskningen slår larm för en figur som faktiskt är naken', () => {
+    // Hudfärgad bål utan handduk.
+    const bare = dressed('baseLayer');
+    (partOf(bare, 'bål').material as THREE.MeshLambertMaterial).color.setHex(SKIN);
+    expect(nakedParts(bare.group)).toEqual(['bål']);
+
+    // Handduksläget utan handduk: båda låren är bara.
+    const noTowel = dressed('towel');
+    partOf(noTowel, 'handduk').visible = false;
+    expect(nakedParts(noTowel.group)).toEqual(['lår', 'lår']);
+
+    // En handduk som slutar ovanför knäna räcker inte.
+    const short = dressed('towel');
+    const towel = partOf(short, 'handduk');
+    towel.scale.y = 0.5;
+    towel.position.y = 0.95;
+    expect(nakedParts(short.group)).toEqual(['lår', 'lår']);
+
+    // Lår som svängs fram ur handduken syns också.
+    const kicking = dressed('towel');
+    partOf(kicking, 'ben').parent!.rotation.x = -0.7;
+    expect(nakedParts(kicking.group)).toEqual(['lår']);
+  });
+
+  describe.each(OUTFITS)('i klädläget %s', (outfit) => {
+    it('stående', () => {
+      const character = dressed(outfit);
+      character.setPose('stand');
+      character.animate(0.1, false);
+      expect(nakedParts(character.group)).toEqual([]);
+    });
+
+    it('gående, genom ett helt steg', () => {
+      const character = dressed(outfit);
+      const hip = partOf(character, 'ben').parent!;
+      let widest = 0;
+      for (const time of STEP_TIMES) {
+        character.animate(time, true);
+        widest = Math.max(widest, Math.abs(hip.rotation.x));
+        expect(nakedParts(character.group), `tid ${time}`).toEqual([]);
+      }
+      // Benen ska verkligen ha svängt, annars har testet inte prövat något.
+      expect(widest).toBeGreaterThan(0.1);
+    });
+
+    it.each([0, 0.5, 1])('halkande, halkmängd %f', (amount) => {
+      const character = dressed(outfit);
+      character.animate(0.1, true);
+      character.setPose('slip', amount);
+      character.animate(0.2, true);
+      expect(nakedParts(character.group)).toEqual([]);
+    });
+
+    it('sittande', () => {
+      const character = dressed(outfit);
+      character.setPose('sit');
+      character.animate(0.1, true);
+      expect(nakedParts(character.group)).toEqual([]);
+    });
+
+    it('bålen är inte hudfärgad, inte ens där en handduk skulle skymma den', () => {
+      const character = dressed(outfit);
+      expect(isSkinColored(partOf(character, 'bål'))).toBe(false);
+    });
+  });
+
+  it('byter figuren klädläge mitt i ett steg eller i en pose är den fortfarande klädd', () => {
+    for (const from of OUTFITS) {
+      for (const to of OUTFITS) {
+        const walking = dressed(from);
+        walking.animate(0.14, true);
+        walking.setOutfit(to);
+        walking.animate(0.14, true);
+        expect(nakedParts(walking.group), `gående, ${from} till ${to}`).toEqual([]);
+
+        const sitting = dressed(from);
+        sitting.setPose('sit');
+        sitting.setOutfit(to);
+        expect(nakedParts(sitting.group), `sittande, ${from} till ${to}`).toEqual([]);
+      }
+    }
+  });
+
+  it('i handduk sitter figuren inte: låren svängs aldrig fram framför handduken', () => {
+    const character = dressed('towel');
+    const hip = partOf(character, 'ben').parent!;
+    const body = character.group.children[0];
+    character.setPose('sit');
+    expect(hip.rotation.x).toBe(0);
+    expect(body.position.y).toBe(0);
+    expect(nakedParts(character.group)).toEqual([]);
+
+    // Samma sak om figuren satt redan innan den fick handduken på sig …
+    const seated = dressed('clothes');
+    const seatedHip = partOf(seated, 'ben').parent!;
+    seated.setPose('sit');
+    expect(seatedHip.rotation.x).toBeCloseTo(-Math.PI / 2);
+    seated.setOutfit('towel');
+    expect(seatedHip.rotation.x).toBe(0);
+    expect(nakedParts(seated.group)).toEqual([]);
+
+    // … och med kläderna på igen sitter den som vanligt.
+    seated.setOutfit('clothes');
+    expect(seatedHip.rotation.x).toBeCloseTo(-Math.PI / 2);
+    expect(seated.group.children[0].position.y).toBeLessThan(0);
   });
 });

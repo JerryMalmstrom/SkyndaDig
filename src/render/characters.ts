@@ -22,7 +22,8 @@ export interface CharacterView {
   animate(time: number, moving: boolean): void;
 }
 
-const SKIN = 0xf2c9a0;
+/** Hudfärgen. Bara huvud, armar och ben nedanför knäna får ha den (se testerna om klädsel). */
+export const SKIN = 0xf2c9a0;
 const HOCKEY_PANTS = 0x1f2937;
 const BASE_LAYER = 0x4b5563;
 const TOWEL = 0xfafafa;
@@ -125,6 +126,7 @@ export function createCharacter(options: CharacterOptions): CharacterView {
   const legL = limb(-0.13, 0.6, 0.2, 0.6, 0.22, HOCKEY_PANTS);
   const legR = limb(0.13, 0.6, 0.2, 0.6, 0.22, HOCKEY_PANTS);
   legL.mesh.name = 'ben';
+  legR.mesh.name = 'ben';
   const armL = limb(-0.33, 1.12, 0.14, 0.5, 0.16, options.jersey);
   const armR = limb(0.33, 1.12, 0.14, 0.5, 0.16, options.jersey);
 
@@ -148,8 +150,28 @@ export function createCharacter(options: CharacterOptions): CharacterView {
   let pose: Pose = 'stand';
   let slip = 0;
   let stride = STRIDE;
+  let outfit: Outfit = 'gear';
 
-  const setOutfit = (outfit: Outfit): void => {
+  const applyPose = (): void => {
+    body.rotation.set(0, 0, 0);
+    body.position.set(0, 0, 0);
+    for (const l of [legL, legR, armL, armR]) l.pivot.rotation.x = 0;
+    if (pose === 'slip') {
+      // Tippar bakåt och hamnar på rygg med ansiktet uppåt.
+      body.rotation.x = (-Math.PI / 2) * slip;
+      body.position.set(0, 0.2 * slip, 0.7 * slip);
+    }
+    // I handduk sitter figuren aldrig. Sittposen svänger fram låren, och då skulle de sticka
+    // ut bara framför handduken. Figuren står i stället, med låren kvar innanför den.
+    if (pose === 'sit' && outfit !== 'towel') {
+      legL.pivot.rotation.x = -Math.PI / 2;
+      legR.pivot.rotation.x = -Math.PI / 2;
+      body.position.y = -0.12;
+    }
+  };
+
+  const setOutfit = (next: Outfit): void => {
+    outfit = next;
     const gear = outfit === 'gear';
     helmet.visible = gear;
     pads.visible = gear;
@@ -175,6 +197,8 @@ export function createCharacter(options: CharacterOptions): CharacterView {
         paintLimbs(hoodie, JEANS);
         break;
     }
+    // Sittposen beror på klädläget (se applyPose), så den ställs om när kläderna byts.
+    if (pose === 'sit') applyPose();
   };
 
   const setPose = (next: Pose, amount = 1): void => {
@@ -182,19 +206,7 @@ export function createCharacter(options: CharacterOptions): CharacterView {
     if (next === pose && nextSlip === slip) return;
     pose = next;
     slip = nextSlip;
-    body.rotation.set(0, 0, 0);
-    body.position.set(0, 0, 0);
-    for (const l of [legL, legR, armL, armR]) l.pivot.rotation.x = 0;
-    if (next === 'slip') {
-      // Tippar bakåt och hamnar på rygg med ansiktet uppåt.
-      body.rotation.x = (-Math.PI / 2) * slip;
-      body.position.set(0, 0.2 * slip, 0.7 * slip);
-    }
-    if (next === 'sit') {
-      legL.pivot.rotation.x = -Math.PI / 2;
-      legR.pivot.rotation.x = -Math.PI / 2;
-      body.position.y = -0.12;
-    }
+    applyPose();
   };
 
   const animate = (time: number, moving: boolean): void => {

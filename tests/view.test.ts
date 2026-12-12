@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../src/config';
 import { GameView } from '../src/render/view';
 import { Game } from '../src/sim/game';
 import type { GameState } from '../src/sim/game';
 import { DOOR, PARENT_POS, ROOM } from '../src/sim/layout';
 import { guideTarget } from '../src/sim/guide';
+import { outfitOf, type Outfit, type TaskState } from '../src/sim/tasks';
+import { isDrawn, nakedParts } from './clothing';
 
 function setup(): { scene: THREE.Scene; view: GameView; state: GameState } {
   const scene = new THREE.Scene();
@@ -23,6 +26,18 @@ function part(scene: THREE.Scene, name: string): THREE.Object3D {
 
 /** Spelarens ben: spelaren är den första figuren som läggs i scenen. */
 const playerLegSwing = (scene: THREE.Scene): number => part(scene, 'ben').parent!.rotation.x;
+
+/** Spelarens figur: gruppen som bålen och kroppen sitter i. */
+const playerFigure = (scene: THREE.Scene): THREE.Object3D => part(scene, 'bål').parent!.parent!;
+
+/** De delar av en figur som ritas: synliga meshar vars alla föräldrar också är synliga. */
+function drawnMeshes(figure: THREE.Object3D): THREE.Object3D[] {
+  const drawn: THREE.Object3D[] = [];
+  figure.traverse((object) => {
+    if (object instanceof THREE.Mesh && isDrawn(object)) drawn.push(object);
+  });
+  return drawn;
+}
 
 /** Gör allt utom att springa ut, så att pilen pekar på dörren. */
 function readyToLeave(state: GameState): void {
@@ -135,5 +150,103 @@ describe('GameView', () => {
     view.reset(game.state);
     expect(puddleResources()).toEqual(before);
     expect(state.puddles.puddles.length).toBeGreaterThan(0);
+  });
+
+  // Barnanpassning: figurerna visas aldrig nakna, och den som duschar syns inte alls.
+  describe('barnanpassning', () => {
+    it.each([0, 1, 2])('spelaren ritas inte medan hen står i duschbås %i', (booth) => {
+      const { scene, view, state } = setup();
+      state.tasks.undress = state.tasks.packTrunk = true;
+      state.player.inBooth = booth;
+      view.sync(state, 1);
+      expect(drawnMeshes(playerFigure(scene))).toEqual([]);
+
+      // Inte heller om rundan tar slut medan hen står där.
+      for (const phase of ['won', 'lost'] as const) {
+        state.phase = phase;
+        view.sync(state, 2);
+        expect(drawnMeshes(playerFigure(scene)), phase).toEqual([]);
+      }
+    });
+
+    it('spelaren ritas igen när hen har lämnat båset', () => {
+      const { scene, view, state } = setup();
+      state.player.inBooth = 1;
+      view.sync(state, 1);
+      expect(drawnMeshes(playerFigure(scene))).toEqual([]);
+
+      state.player.inBooth = null;
+      view.sync(state, 1.1);
+      const drawn = drawnMeshes(playerFigure(scene));
+      expect(drawn).toContain(part(scene, 'bål'));
+      expect(drawn).toContain(part(scene, 'huvud'));
+    });
+
+    /** Uppgifter som ger vart och ett av de fyra klädlägena. */
+    const DRESSED: ReadonlyArray<{ outfit: Outfit; done: ReadonlyArray<keyof TaskState> }> = [
+      { outfit: 'gear', done: [] },
+      { outfit: 'baseLayer', done: ['undress', 'packTrunk'] },
+      { outfit: 'baseLayer', done: ['undress', 'packTrunk', 'towel'] },
+      { outfit: 'baseLayer', done: ['undress', 'packTrunk', 'shower'] },
+      { outfit: 'towel', done: ['undress', 'packTrunk', 'towel', 'shower'] },
+      { outfit: 'towel', done: ['undress', 'packTrunk', 'towel', 'shower', 'dry'] },
+      { outfit: 'clothes', done: ['undress', 'packTrunk', 'towel', 'shower', 'dry', 'dress'] },
+    ];
+
+    it.each(DRESSED)('ingen figur i scenen visas naken ($outfit, klart: $done)', (dressed) => {
+      const { outfit, done } = dressed;
+      const { scene, view, state } = setup();
+      for (const task of done) state.tasks[task] = true;
+      expect(outfitOf(state.tasks)).toBe(outfit);
+      const slipSeconds = CONFIG.puddles.slipSeconds;
+      const check = (what: string): void => {
+        expect(nakedParts(scene), `${outfit}, ${what}`).toEqual([]);
+      };
+
+      // Stående.
+      view.sync(state, 0.5);
+      check('stående');
+
+      // Gående och springande, genom ett helt steg.
+      state.player.moving = true;
+      state.chatty.moving = true;
+      for (let time = 1; time < 1.6; time += 0.02) {
+        view.sync(state, time);
+        check(`gående vid ${time.toFixed(2)}`);
+      }
+      expect(playerLegSwing(scene)).not.toBe(0);
+
+      // Halkande: omkull, liggande och på väg upp igen.
+      state.player.moving = false;
+      state.player.stunKind = 'slip';
+      const body = part(scene, 'bål').parent!;
+      let flattest = 0;
+      for (const fraction of [1, 0.95, 0.93, 0.87, 0.5, 0.13, 0.07, 0.03]) {
+        state.player.stunLeft = slipSeconds * fraction;
+        view.sync(state, 2);
+        flattest = Math.min(flattest, body.rotation.x);
+        check(`halkande med ${state.player.stunLeft.toFixed(2)} s kvar`);
+      }
+      expect(flattest).toBeCloseTo(-Math.PI / 2);
+
+      // Uppe igen, och när rundan är slut.
+      state.player.stunKind = 'none';
+      state.player.stunLeft = 0;
+      for (const phase of ['playing', 'won', 'lost'] as const) {
+        state.phase = phase;
+        view.sync(state, 3);
+        check(`efteråt, ${phase}`);
+      }
+    });
+
+    it('granskningen ser alla sex figurerna: spelaren, pratkvarnen, föräldern och bänksittarna', () => {
+      const { scene, view, state } = setup();
+      view.sync(state, 1);
+      let figures = 0;
+      scene.traverse((object) => {
+        if (object.name === 'bål') figures++;
+      });
+      expect(figures).toBe(6);
+    });
   });
 });
