@@ -1,0 +1,110 @@
+.screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.6);
+  pointer-events: auto;
+}
+
+.screen[hidden] {
+  display: none;
+}
+
+.screen-card {
+  width: min(92vw, 460px);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 24px 28px;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.45);
+  text-align: center;
+}
+
+.screen-card h1,
+.screen-card h2 {
+  margin: 0 0 8px;
+  font-size: 40px;
+  color: #1d4ed8;
+}
+
+.screen-card p {
+  margin: 8px 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.screen-help {
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f1f5f9;
+  font-size: 15px;
+  text-align: left;
+}
+
+.screen-help li {
+  margin: 4px 0 4px 18px;
+}
+
+.screen-button {
+  margin-top: 12px;
+  padding: 14px 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1f2937;
+  font: 800 24px/1 inherit;
+  cursor: pointer;
+}
+
+.screen-button:hover,
+.screen-button:focus-visible {
+  background: #fbbf24;
+}
+
+.screen-link {
+  display: block;
+  margin: 14px auto 0;
+  border: 0;
+  background: none;
+  color: #475569;
+  font: 600 15px/1 inherit;
+  cursor: pointer;
+}
+
+.screen-best {
+  font-weight: 700;
+  color: #475569;
+}
+
+.result-stars {
+  font-size: 44px;
+  letter-spacing: 6px;
+}
+
+.result-lines {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 17px;
+}
+
+.result-lines li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.result-total {
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.result-record {
+  color: #16a34a;
+  font-weight: 800;
+}
