@@ -67,7 +67,7 @@ får jacka med krage och pratkvarnen en keps, så att de skiljer sig från lagka
 
 | Läge | Kärna | Övrigt |
 |---|---|---|
-| Utrustning | matchtröja, hockeybyxor | hjälm, axelskydd, armbågsskydd, handskar, benskydd, strumpor i lagfärg |
+| Utrustning | matchtröja, hockeybyxor | hjälm, axelskydd, handskar, benskydd, ärmar och strumpor i lagfärg |
 | Underställ | grå tröja och långkalsong | grå ärmar och ben, bara fötter och händer |
 | Handduk | handduksvit, innanför handduken | bara armar, underben och fötter |
 | Kläder | huvtröja, jeans | huvtröjans ärmar, jeansben, skor |
@@ -101,7 +101,7 @@ framsteget i simuleringen).
 | Ta av utrustningen | utrustning → underställ | Lyfter av hjälmen (borta vid 25 %), axelskydd (50 %), handskar (70 %), tröja och byxor byts till underställ (100 %). Varje del som tas av försvinner; det som finns under är underställ. |
 | Packa trunken | underställ | Trunkens lock öppnas, figuren böjer sig och lägger ned saker i takt, locket slår igen vid 100 %. |
 | Hämta handduken | underställ | Sträcker sig ned i väskan, en hoprullad handduk syns i handen och slängs över axeln. Den ligger kvar på axeln tills duschen. |
-| Duscha | syns inte | Båsets dörr är stängd, ånga och vattenstänk ovanför väggen. Vid kallt vatten skakar båset till och stänket blir blått. |
+| Duscha | syns inte | Båsets draperi är fördraget, ånga och vattenstänk ovanför väggen. Vid kallt vatten skakar båset till och stänket blir blått. |
 | Torka sig | handduk, eller underställ utan handduk | Med handduk: gnuggar håret med en liten handduk. Utan: skakar på sig och hoppar på stället. |
 | Klä på sig | handduk/underställ → kläder | Byxor på (benen blir jeans vid 40 %), tröja över huvudet (kärnan och armarna blir huvtröja vid 80 %; först då försvinner handduken), skor på (100 %). Hoppar på ett ben i byxsteget. |
 | Leta strumpa | det spelaren har på sig | Hukar och rotar med händerna. Tomt: rycker på axlarna. Hittad: håller upp strumpan. |
@@ -113,18 +113,18 @@ försvinner i samma bildruta som kärnan får huvtröjans färg, aldrig före.
 ### 4.3 Rekvisita som rör sig
 
 - Trunkens lock (öppnas/stängs).
-- Duschbåsens dörrar (stängda när båset är upptaget) och vattenstänk.
+- Duschbåsens draperier (fördragna när båset är upptaget, annars dragna åt sidan) och vattenstänk.
 - Handduken på axeln, strumpan i handen, väskan och klubban som bärs.
 
 ## 5. Rummet
 
-- Bänkar med avrundade kanter och ben.
+- Bänkar med sits av ribbor med mjuka kanter.
 - Krokar på väggen ovanför bänkarna med hängande jackor och ett par hjälmar.
 - Duschdelen: kakelmönster på golv och vägg (rutnät av tunna fogar), duschmunstycken,
   golvbrunn.
-- En väggklocka som visar rundans tid kvar som visare (ren dekoration, HUD:en gäller).
-- Skor och en vattenflaska under bänkarna. Inget av detta får stå där spelaren går eller
-  skymma gömställenas föremål.
+- En väggklocka vars visare går ett varv på en runda (ren dekoration, HUD:en gäller).
+- Skor intill norra bänken. Inget av detta får stå där en uppgift utförs eller skymma
+  gömställenas föremål.
 
 Rummets mått, kollisioner, gömställen och kameran ändras inte.
 
@@ -141,7 +141,7 @@ src/render/
   activity.ts      ren funktion: GameState → vilken aktivitet figuren visar och framsteg
   characters.ts    sätter ihop rig, klädsel och pose till en figur (ersätter dagens)
   props.ts         trunk med lock, väska, handduk, strumpa m.m. (utökas)
-  room.ts          rum med detaljer, duschdörrar och stänk (utökas)
+  room.ts          rum med detaljer, draperier och stänk (utökas)
   view.ts          synkar simulering → figurer och rekvisita (anpassas)
 ```
 
@@ -174,8 +174,10 @@ går att testa utan webbläsare. En pose är ett objekt med ledvinklar och kropp
 - **Klädsteg**: stegen kommer i den ordning tabellen i 4.2 anger, och varje mellanläge är
   fullt påklätt.
 - **Aktivitet**: rätt aktivitet och framsteg för varje handling i simuleringen.
-- **Röktest**: befintliga webbläsartester ska gå igenom oförändrade. Nya: en hel runda
-  spelas utan fel i konsolen, och antalet trianglar ligger under riktvärdet.
+- **Hela rundor**: testboten spelar hela rundor med riktiga hinder, och varje bildruta
+  granskas: klädseln, och att spelaren inte ritas i något bås. Antalet trianglar i scenen
+  ligger under riktvärdet.
+- **Röktest**: befintliga webbläsartester ska gå igenom oförändrade.
 - **Skärmbilder**: varje klädläge, varje aktivitet vid tre framsteg, och rummet i tre
   fönsterformat granskas för hand innan arbetet räknas som klart.
 
