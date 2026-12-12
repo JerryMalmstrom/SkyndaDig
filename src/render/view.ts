@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { GameState } from '../sim/game';
 import { guideTarget } from '../sim/guide';
-import { BAG, BENCH_NORTH, BENCH_SOUTH, DOOR, PARENT_POS, SPOT, TRUNK } from '../sim/layout';
+import { BAG, BENCH_NORTH, BENCH_SOUTH, DOOR, PARENT_POS, ROOM, SPOT, TRUNK } from '../sim/layout';
 import { outfitOf, type Outfit } from '../sim/tasks';
-import { createCharacter, type CharacterView } from './characters';
+import { createCharacter, slipAmount, type CharacterView } from './characters';
 import {
   createArrow,
   createBag,
@@ -85,7 +85,12 @@ export class GameView {
     this.exclamation = createExclamation();
     this.exclamation.position.set(DOOR.x + 0.2, 2.5, DOOR.z);
     const halfAngle = (CONFIG.parent.coneHalfAngleDeg * Math.PI) / 180;
-    this.cone = createVisionCone(CONFIG.parent.coneRange, halfAngle);
+    this.cone = createVisionCone(
+      CONFIG.parent.coneRange,
+      halfAngle,
+      CONFIG.parent.closeRange,
+      PARENT_POS.x - ROOM.minX,
+    );
     this.cone.position.x = PARENT_POS.x;
     this.cone.position.z = PARENT_POS.z;
     scene.add(this.sock, this.arrow, this.exclamation, this.cone);
@@ -93,6 +98,7 @@ export class GameView {
 
   /** Bygger om det som slumpas per runda. Anropas när en runda startar. */
   reset(state: GameState): void {
+    // Pölarna delar geometri och material (se createPuddle), så det räcker att plocka bort dem.
     this.puddles.clear();
     for (const puddle of state.puddles.puddles) {
       const mesh = createPuddle(CONFIG.puddles.radius);
@@ -113,13 +119,18 @@ export class GameView {
     this.player.group.position.set(p.pos.x, 0, p.pos.z);
     this.player.group.rotation.y = p.facing;
     this.player.setOutfit(outfitOf(state.tasks));
-    this.player.setPose(p.stunKind === 'slip' ? 'slip' : 'stand');
-    this.player.animate(time, p.moving);
+    if (p.stunKind === 'slip') {
+      this.player.setPose('slip', slipAmount(p.stunLeft, CONFIG.puddles.slipSeconds));
+    } else {
+      this.player.setPose('stand');
+    }
+    // Efter rundans slut står simuleringen still. Då ska ingen springa på stället.
+    this.player.animate(time, playing && p.moving);
 
     const c = state.chatty;
     this.chatty.group.position.set(c.pos.x, 0, c.pos.z);
     this.chatty.group.rotation.y = c.facing;
-    this.chatty.animate(time, c.moving);
+    this.chatty.animate(time, playing && c.moving);
 
     const parentPhase = state.parent.phase;
     this.parent.group.visible = playing && (parentPhase === 'watching' || parentPhase === 'talking');
@@ -141,8 +152,10 @@ export class GameView {
     this.bag.visible = !state.tasks.grabBag;
     this.stick.visible = !state.tasks.grabBag;
 
+    // Pilen göms vid dörren när det knackar eller föräldern står där: annars krockar den
+    // med utropstecknet och förälderns huvud, och spelaren ska ändå inte gå dit just då.
     const target = guideTarget(state);
-    this.arrow.visible = target !== null;
+    this.arrow.visible = target !== null && !(target === DOOR && parentPhase !== 'away');
     if (target) {
       this.arrow.position.set(target.x, 2.1 + Math.sin(time * 5) * 0.18, target.z);
       this.arrow.rotation.y = time * 2;

@@ -16,6 +16,8 @@ const VIEW_DIRECTION = new THREE.Vector3(0, 1, 0.72).normalize();
 /** Halva bredden och det synliga djupet som alltid ska rymmas i bild. */
 const FIT_HALF_WIDTH = 8.6;
 const FIT_HALF_DEPTH = 5.9;
+/** Så långt bortom kamerans mål som något fortfarande ritas. Rummet ryms med god marginal. */
+const FAR_MARGIN = 30;
 
 export function hasWebGL(): boolean {
   try {
@@ -37,7 +39,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x1e293b);
@@ -62,8 +64,11 @@ export function createScene(canvas: HTMLCanvasElement): SceneContext {
     const height = window.innerHeight;
     renderer.setSize(width, height);
     camera.aspect = width / height;
-    camera.position.copy(TARGET).addScaledVector(VIEW_DIRECTION, cameraDistance(camera.aspect));
+    const distance = cameraDistance(camera.aspect);
+    camera.position.copy(TARGET).addScaledVector(VIEW_DIRECTION, distance);
     camera.lookAt(TARGET);
+    // I smala fönster backar kameran långt. Låt siktdjupet följa med så att rummet inte klipps.
+    camera.far = distance + FAR_MARGIN;
     camera.updateProjectionMatrix();
   };
   window.addEventListener('resize', resize);

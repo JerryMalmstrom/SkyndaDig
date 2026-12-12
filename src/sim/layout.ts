@@ -33,10 +33,10 @@ export interface HidingSpot {
 }
 
 export const HIDING_SPOTS: readonly HidingSpot[] = [
-  { pos: { x: -4, z: 3.9 }, name: 'under södra bänken', emptyLine: 'Bara en gammal tejprulle.' },
+  { pos: { x: -4, z: 3.9 }, name: 'i skokartongen', emptyLine: 'Bara en gammal tejprulle.' },
   { pos: { x: -4.5, z: -3.9 }, name: 'i Elias trunk', emptyLine: 'Usch, bara Elias svettiga handskar.' },
   { pos: { x: 3.3, z: 3.9 }, name: 'bakom soptunnan', emptyLine: 'Ett bananskal. Ingen strumpa.' },
-  { pos: { x: 2.7, z: -3.9 }, name: 'under norra bänken', emptyLine: 'En puck och lite damm.' },
+  { pos: { x: 2.7, z: -3.9 }, name: 'i trälådan', emptyLine: 'En puck och lite damm.' },
   { pos: { x: 4.8, z: 4.3 }, name: 'vid duscharna', emptyLine: 'En tom schampoflaska.' },
   { pos: { x: -6.3, z: -3.9 }, name: 'i hörnet vid dörren', emptyLine: 'Någons borttappade vattenflaska.' },
 ];

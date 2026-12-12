@@ -138,6 +138,8 @@ function buildBooth(z: number): { group: THREE.Group; view: BoothView } {
     color: 0xffffff,
     transparent: true,
     opacity: 0.65,
+    // Ångmolnen ska inte släcka varandra eller annat genomskinligt bakom dem.
+    depthWrite: false,
   });
   const puffs: Array<[number, number, number, number]> = [
     [6.2, 2.5, -0.3, 0.3],

@@ -2,9 +2,18 @@ import * as THREE from 'three';
 import type { Vec2 } from '../sim/types';
 import { box } from './room';
 
+/**
+ * Platt färg utan ljussättning. Genomskinliga material skriver inte till djupbufferten:
+ * annars släcker de varandra, så att t.ex. en pöl försvinner under förälderns synfält.
+ */
 function basic(color: number, opacity = 1): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
+  const transparent = opacity < 1;
+  return new THREE.MeshBasicMaterial({ color, transparent, opacity, depthWrite: !transparent });
 }
+
+// Ritordning för det genomskinliga på golvet: pölarna först, synfältet ovanpå.
+const PUDDLE_ORDER = 1;
+const VISION_ORDER = 2;
 
 function cylinder(radius: number, height: number, color: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
@@ -50,16 +59,23 @@ export function createStick(): THREE.Group {
   return group;
 }
 
+// Alla pölar delar geometri och material, så att inget behöver städas mellan rundorna.
+const PUDDLE_GEOMETRY = new THREE.CircleGeometry(1, 24);
+const PUDDLE_MATERIAL = basic(0x38bdf8, 0.55);
+
 export function createPuddle(radius: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), basic(0x38bdf8, 0.55));
+  const mesh = new THREE.Mesh(PUDDLE_GEOMETRY, PUDDLE_MATERIAL);
   mesh.rotation.x = -Math.PI / 2;
+  mesh.scale.setScalar(radius);
   mesh.position.y = 0.012;
+  mesh.renderOrder = PUDDLE_ORDER;
   return mesh;
 }
 
 /** Studsande pil som pekar ner på nästa plats. */
 export function createArrow(): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'pil';
   const head = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 4), basic(0xfacc15));
   head.rotation.x = Math.PI;
   head.position.y = 0.25;
@@ -72,6 +88,7 @@ export function createArrow(): THREE.Group {
 /** Utropstecken som visas vid dörren när det knackar. */
 export function createExclamation(): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'utropstecken';
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.18), basic(0xef4444));
   bar.position.y = 0.5;
   const dot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), basic(0xef4444));
@@ -80,12 +97,34 @@ export function createExclamation(): THREE.Group {
   return group;
 }
 
-/** Förälderns synfält: en tårtbit på golvet som pekar in i rummet (+x). */
-export function createVisionCone(range: number, halfAngle: number): THREE.Mesh {
-  const geometry = new THREE.CircleGeometry(range, 32, -halfAngle, halfAngle * 2);
-  const mesh = new THREE.Mesh(geometry, basic(0xfde047, 0.22));
+/**
+ * Förälderns synfält på golvet: en tårtbit som pekar in i rummet (+x) och en rund
+ * närzon med radien `closeRange` där föräldern ser en oavsett riktning.
+ * Allt är en enda yta, så att kilen och närzonen inte blir dubbelt så starka där de möts.
+ * @param behind Hur långt bakom föräldern golvet räcker. Närzonen kapas där, så att den
+ *   inte sticker ut genom väggen.
+ */
+export function createVisionCone(
+  range: number,
+  halfAngle: number,
+  closeRange: number,
+  behind = closeRange,
+): THREE.Mesh {
+  // Vinkeln (räknat från +x) där närzonens cirkel möter väggen bakom föräldern.
+  const cut = behind < closeRange ? Math.acos(-behind / closeRange) : Math.PI;
+  const outline = new THREE.Shape();
+  outline.moveTo(closeRange * Math.cos(halfAngle), -closeRange * Math.sin(halfAngle));
+  outline.lineTo(range * Math.cos(halfAngle), -range * Math.sin(halfAngle));
+  outline.absarc(0, 0, range, -halfAngle, halfAngle, false);
+  outline.lineTo(closeRange * Math.cos(halfAngle), closeRange * Math.sin(halfAngle));
+  outline.absarc(0, 0, closeRange, halfAngle, cut, false);
+  outline.lineTo(closeRange * Math.cos(cut), -closeRange * Math.sin(cut));
+  outline.absarc(0, 0, closeRange, -cut, -halfAngle, false);
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(outline, 32), basic(0xfde047, 0.22));
+  mesh.name = 'synfält';
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.02;
+  mesh.renderOrder = VISION_ORDER;
   return mesh;
 }
 
@@ -104,11 +143,16 @@ export interface HidingDecor {
   build(): THREE.Object3D;
 }
 
-/** Ett föremål per gömställe, i samma ordning som HIDING_SPOTS i sim/layout.ts. */
+/**
+ * Ett föremål per gömställe, i samma ordning som HIDING_SPOTS i sim/layout.ts.
+ * Kameran tittar snett uppifrån från söder. Därför står föremålen ute på golvet, inte
+ * under bänkarna, och strumptån sticker fram på en sida som syns från kameran: åt söder
+ * eller åt sidan, aldrig bakom föremålet eller intill södra bänken.
+ */
 export const HIDING_DECOR: readonly HidingDecor[] = [
   {
-    prop: { x: -4, z: 4.7 },
-    sock: { x: -3.6, z: 4.32 },
+    prop: { x: -4.6, z: 3.65 },
+    sock: { x: -4.62, z: 3.85 },
     build: () => {
       const shoebox = box(0.5, 0.25, 0.3, 0x9ca3af);
       shoebox.position.y = 0.125;
@@ -122,12 +166,12 @@ export const HIDING_DECOR: readonly HidingDecor[] = [
   },
   {
     prop: { x: 3.5, z: 4.55 },
-    sock: { x: 3.12, z: 4.4 },
+    sock: { x: 3.5, z: 4.84 },
     build: () => cylinder(0.28, 0.7, 0x6b7280),
   },
   {
-    prop: { x: 2.7, z: -4.7 },
-    sock: { x: 2.35, z: -4.32 },
+    prop: { x: 3.3, z: -4.2 },
+    sock: { x: 3.3, z: -3.98 },
     build: () => {
       const crate = box(0.5, 0.25, 0.3, 0x92400e);
       crate.position.y = 0.125;
@@ -141,7 +185,7 @@ export const HIDING_DECOR: readonly HidingDecor[] = [
   },
   {
     prop: { x: -6.55, z: -4.6 },
-    sock: { x: -6.15, z: -4.5 },
+    sock: { x: -6.1, z: -4.3 },
     build: () => {
       const crate = box(0.6, 0.5, 0.5, 0x65a30d);
       crate.position.y = 0.25;
