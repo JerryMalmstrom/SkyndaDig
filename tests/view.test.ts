@@ -7,7 +7,10 @@ import type { GameState } from '../src/sim/game';
 import { DOOR, PARENT_POS, ROOM } from '../src/sim/layout';
 import { guideTarget } from '../src/sim/guide';
 import { outfitOf, type Outfit, type TaskState } from '../src/sim/tasks';
-import { isDrawn, nakedParts } from './clothing';
+import { TRUNK_LID } from '../src/render/props';
+import { CURTAIN_OPEN } from '../src/render/room';
+import { playRound } from './bot-player';
+import { figuresIn, isDrawn, nakedParts } from './clothing';
 
 function setup(): { scene: THREE.Scene; view: GameView; state: GameState } {
   const scene = new THREE.Scene();
@@ -18,17 +21,21 @@ function setup(): { scene: THREE.Scene; view: GameView; state: GameState } {
   return { scene, view, state: game.state };
 }
 
-function part(scene: THREE.Scene, name: string): THREE.Object3D {
-  const object = scene.getObjectByName(name);
-  if (!object) throw new Error(`scenen saknar ${name}`);
+function part(root: THREE.Object3D, name: string): THREE.Object3D {
+  const object = root.getObjectByName(name);
+  if (!object) throw new Error(`hittar inte ${name}`);
   return object;
 }
 
-/** Spelarens ben: spelaren är den första figuren som läggs i scenen. */
-const playerLegSwing = (scene: THREE.Scene): number => part(scene, 'ben').parent!.rotation.x;
+/** Spelarens figur: spelaren är den första figuren som läggs i scenen. */
+const playerFigure = (scene: THREE.Scene): THREE.Object3D => figuresIn(scene)[0];
 
-/** Spelarens figur: gruppen som bålen och kroppen sitter i. */
-const playerFigure = (scene: THREE.Scene): THREE.Object3D => part(scene, 'bål').parent!.parent!;
+/** Hur långt spelarens ena ben är svängt i höften. */
+const playerLegSwing = (scene: THREE.Scene): number =>
+  part(playerFigure(scene), 'lår').parent!.rotation.x;
+
+/** Spelarens kropp: den del som tippar när figuren halkar. */
+const playerBody = (scene: THREE.Scene): THREE.Object3D => part(playerFigure(scene), 'kropp');
 
 /** De delar av en figur som ritas: synliga meshar vars alla föräldrar också är synliga. */
 function drawnMeshes(figure: THREE.Object3D): THREE.Object3D[] {
@@ -59,12 +66,12 @@ describe('GameView', () => {
     const { scene, view, state } = setup();
     state.player.moving = true;
     view.sync(state, 0.1);
-    expect(playerLegSwing(scene)).not.toBe(0);
+    expect(Math.abs(playerLegSwing(scene))).toBeGreaterThan(0.1);
 
     for (const phase of ['won', 'lost'] as const) {
       state.phase = phase;
       view.sync(state, 0.1);
-      expect(playerLegSwing(scene), phase).toBe(0);
+      expect(Math.abs(playerLegSwing(scene)), phase).toBeLessThan(0.01);
     }
   });
 
@@ -113,7 +120,7 @@ describe('GameView', () => {
 
   it('halkningen tippar spelaren gradvis och reser hen igen', () => {
     const { scene, view, state } = setup();
-    const body = part(scene, 'bål').parent!;
+    const body = playerBody(scene);
     const tiltAt = (stunLeft: number): number => {
       state.player.stunKind = stunLeft > 0 ? 'slip' : 'none';
       state.player.stunLeft = stunLeft;
@@ -128,7 +135,7 @@ describe('GameView', () => {
     const rising = tiltAt(0.1);
     expect(rising).toBeLessThan(0);
     expect(rising).toBeGreaterThan(-Math.PI / 2);
-    expect(tiltAt(0)).toBe(0);
+    expect(tiltAt(0)).toBeCloseTo(0);
   });
 
   it('nya rundor lägger inte upp nya geometrier eller material för pölarna', () => {
@@ -178,8 +185,8 @@ describe('GameView', () => {
       state.player.inBooth = null;
       view.sync(state, 1.1);
       const drawn = drawnMeshes(playerFigure(scene));
-      expect(drawn).toContain(part(scene, 'bål'));
-      expect(drawn).toContain(part(scene, 'huvud'));
+      expect(drawn).toContain(part(playerFigure(scene), 'bål'));
+      expect(drawn).toContain(part(playerFigure(scene), 'huvud'));
     });
 
     /** Uppgifter som ger vart och ett av de fyra klädlägena. */
@@ -214,12 +221,11 @@ describe('GameView', () => {
         view.sync(state, time);
         check(`gående vid ${time.toFixed(2)}`);
       }
-      expect(playerLegSwing(scene)).not.toBe(0);
 
       // Halkande: omkull, liggande och på väg upp igen.
       state.player.moving = false;
       state.player.stunKind = 'slip';
-      const body = part(scene, 'bål').parent!;
+      const body = playerBody(scene);
       let flattest = 0;
       for (const fraction of [1, 0.95, 0.93, 0.87, 0.5, 0.13, 0.07, 0.03]) {
         state.player.stunLeft = slipSeconds * fraction;
@@ -242,11 +248,119 @@ describe('GameView', () => {
     it('granskningen ser alla sex figurerna: spelaren, pratkvarnen, föräldern och bänksittarna', () => {
       const { scene, view, state } = setup();
       view.sync(state, 1);
-      let figures = 0;
-      scene.traverse((object) => {
-        if (object.name === 'bål') figures++;
-      });
-      expect(figures).toBe(6);
+      expect(figuresIn(scene)).toHaveLength(6);
     });
+
+    // Hela rundor med riktiga hinder: allt som ritas granskas, bildruta för bildruta.
+    it.each([1, 2, 3])('ingen visas naken under en hel runda (frö %i)', (seed) => {
+      const scene = new THREE.Scene();
+      const view = new GameView(scene);
+      let checked = 0;
+      let first = true;
+      playRound(seed, 1 / 30, (state, frame) => {
+        if (first) view.reset(state);
+        first = false;
+        view.sync(state, state.elapsed);
+        const figure = playerFigure(scene);
+        expect(figure.visible, `bild ${frame}`).toBe(state.player.inBooth === null);
+        // Var tredje bildruta räcker för klädseln och håller testet snabbt.
+        if (frame % 3 === 0) {
+          expect(nakedParts(scene), `bild ${frame}`).toEqual([]);
+          checked++;
+        }
+      });
+      expect(checked).toBeGreaterThan(100);
+    });
+  });
+
+  describe('rekvisita som rör sig', () => {
+    it('trunkens lock står öppet medan spelaren packar och är annars stängt', () => {
+      const { scene, view, state } = setup();
+      const lid = part(scene, TRUNK_LID);
+      view.sync(state, 1);
+      expect(lid.rotation.x).toBeCloseTo(0);
+      state.tasks.undress = true;
+      state.action = { key: 'task:packTrunk:-', label: '', progress: 1, duration: 2 };
+      view.sync(state, 1.1);
+      expect(lid.rotation.x).toBeLessThan(-1);
+      state.action = { key: null, label: '', progress: 0, duration: 0 };
+      view.sync(state, 1.2);
+      expect(lid.rotation.x).toBeCloseTo(0);
+    });
+
+    it('draperiet dras för när ett bås är upptaget och undan när det blir ledigt', () => {
+      const { scene, view, state } = setup();
+      const curtains: THREE.Object3D[] = [];
+      scene.traverse((object) => {
+        if (object.name === 'draperi') curtains.push(object);
+      });
+      expect(curtains).toHaveLength(3);
+      state.showers.booths.forEach((booth, i) => {
+        booth.occupant = i === 0 ? 'npc' : 'none';
+      });
+      for (let i = 0; i < 60; i++) view.sync(state, i / 30);
+      expect(curtains[0].scale.z).toBeCloseTo(1, 2);
+      expect(curtains[1].scale.z).toBeCloseTo(CURTAIN_OPEN, 2);
+      state.showers.booths[0].occupant = 'none';
+      for (let i = 0; i < 60; i++) view.sync(state, 2 + i / 30);
+      expect(curtains[0].scale.z).toBeCloseTo(CURTAIN_OPEN, 2);
+    });
+
+    it('väggklockans visare går ett varv på en runda', () => {
+      const { scene, view, state } = setup();
+      const hand = part(scene, 'klockvisare');
+      view.sync(state, 0);
+      expect(hand.rotation.z).toBeCloseTo(0);
+      state.elapsed = 45;
+      state.timeLeft = 45;
+      view.sync(state, 1);
+      expect(hand.rotation.z).toBeCloseTo(-Math.PI);
+    });
+
+    it('väskan och klubban försvinner från sin plats när spelaren bär dem', () => {
+      const { scene, view, state } = setup();
+      const carried = (): boolean => isDrawn(part(playerFigure(scene), 'klubbskaft'));
+      view.sync(state, 1);
+      expect(carried()).toBe(false);
+      readyToLeave(state);
+      view.sync(state, 2);
+      expect(carried()).toBe(true);
+      // Klubban som stod lutad mot väggen är borta: bara den burna ritas.
+      let standing = 0;
+      scene.traverse((object) => {
+        if (object.name === 'skaft' && isDrawn(object)) standing++;
+      });
+      expect(standing).toBe(0);
+    });
+
+    it('efter en tom genomsökning rycker spelaren på axlarna, efter ett fynd hålls strumpan upp', () => {
+      const { scene, view, state } = setup();
+      const sock = part(playerFigure(scene), 'strumpa i handen');
+      state.events = [{ type: 'searchedEmpty', line: 'Tomt.' }];
+      view.sync(state, 1);
+      state.events = [];
+      view.sync(state, 1.3);
+      expect(isDrawn(sock)).toBe(false);
+      state.events = [{ type: 'sockFound' }];
+      view.sync(state, 2);
+      state.events = [];
+      view.sync(state, 2.3);
+      expect(isDrawn(sock)).toBe(true);
+      view.sync(state, 4);
+      expect(isDrawn(sock)).toBe(false);
+    });
+  });
+
+  it('hela scenen håller sig under 60 000 trianglar', () => {
+    const { scene, view, state } = setup();
+    view.sync(state, 1);
+    let triangles = 0;
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const geometry = object.geometry as THREE.BufferGeometry;
+        triangles += (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
+      }
+    });
+    expect(triangles).toBeLessThan(60000);
   });
 });

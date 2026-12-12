@@ -3,8 +3,10 @@ import { CONFIG } from '../config';
 import type { GameState } from '../sim/game';
 import { guideTarget } from '../sim/guide';
 import { BAG, BENCH_NORTH, BENCH_SOUTH, DOOR, PARENT_POS, ROOM, SPOT, TRUNK } from '../sim/layout';
-import { outfitOf, type Outfit } from '../sim/tasks';
-import { createCharacter, slipAmount, type CharacterView } from './characters';
+import type { Outfit } from '../sim/tasks';
+import { playerFrame, REACTION_SECONDS, type Reaction } from './activity';
+import { createCharacter, type CharacterView } from './characters';
+import { sitPose, smooth, standPose, talkPose, walkPose } from './poses';
 import {
   createArrow,
   createBag,
@@ -15,8 +17,9 @@ import {
   createTrunk,
   createVisionCone,
   HIDING_DECOR,
+  openTrunk,
 } from './props';
-import { buildRoom, type RoomView } from './room';
+import { buildRoom, CURTAIN_OPEN, SPLASH_COLD, SPLASH_WARM, type RoomView } from './room';
 
 const LAMP_FREE = 0x22c55e;
 const LAMP_BUSY = 0xef4444;
@@ -40,16 +43,31 @@ export class GameView {
   private readonly sock: THREE.Mesh;
   private readonly bag: THREE.Group;
   private readonly stick: THREE.Group;
+  private readonly trunk: THREE.Group;
+  private readonly seated: CharacterView[] = [];
   private readonly puddles = new THREE.Group();
+  /** Reaktionen efter senaste genomsökningen, och när den började. */
+  private reaction: { kind: Reaction['kind']; since: number } | null = null;
 
   constructor(scene: THREE.Scene) {
     this.room = buildRoom();
     scene.add(this.room.group, this.puddles);
 
     this.player = createCharacter({ jersey: 0x2563eb, hair: 0x92400e, hoodie: 0xf59e0b });
-    this.chatty = createCharacter({ jersey: 0x16a34a, hair: 0xdc2626, hoodie: 0x16a34a });
+    this.chatty = createCharacter({
+      jersey: 0x16a34a,
+      hair: 0xdc2626,
+      hoodie: 0x16a34a,
+      accessory: 'cap',
+    });
     this.chatty.setOutfit('clothes');
-    this.parent = createCharacter({ jersey: 0x7c3aed, hair: 0x374151, hoodie: 0x7c3aed, scale: 1.25 });
+    this.parent = createCharacter({
+      jersey: 0x7c3aed,
+      hair: 0x374151,
+      hoodie: 0x7c3aed,
+      scale: 1.25,
+      accessory: 'collar',
+    });
     this.parent.setOutfit('clothes');
     this.parent.group.position.set(PARENT_POS.x, 0, PARENT_POS.z);
     this.parent.group.rotation.y = Math.PI / 2;
@@ -58,20 +76,20 @@ export class GameView {
     for (const mate of SEATED) {
       const character = createCharacter({ jersey: mate.jersey, hair: mate.hair, hoodie: 0x0891b2 });
       character.setOutfit(mate.outfit);
-      character.setPose('sit');
       const bench = mate.north ? BENCH_NORTH : BENCH_SOUTH;
       character.group.position.set(mate.x, 0, (bench.minZ + bench.maxZ) / 2);
       character.group.rotation.y = mate.north ? 0 : Math.PI;
       scene.add(character.group);
+      this.seated.push(character);
     }
 
-    const trunk = createTrunk(0x1d4ed8);
-    trunk.position.set(TRUNK.x, 0, TRUNK.z - 0.25);
+    this.trunk = createTrunk(0x1d4ed8);
+    this.trunk.position.set(TRUNK.x, 0, TRUNK.z - 0.25);
     this.bag = createBag(0xf59e0b);
     this.bag.position.set(BAG.x, 0, BAG.z - 0.25);
     this.stick = createStick();
     this.stick.position.set(SPOT.x + 0.7, 0, BENCH_NORTH.maxZ + 0.05);
-    scene.add(trunk, this.bag, this.stick);
+    scene.add(this.trunk, this.bag, this.stick);
 
     for (const decor of HIDING_DECOR) {
       const prop = decor.build();
@@ -109,31 +127,48 @@ export class GameView {
     const hiding = HIDING_DECOR[state.sock.hiddenAt];
     this.sock.position.x = hiding.sock.x;
     this.sock.position.z = hiding.sock.z;
+    this.reaction = null;
   }
 
   sync(state: GameState, time: number): void {
     const playing = state.phase === 'playing';
 
+    // Efter en genomsökning reagerar spelaren en kort stund: axelryckning eller strumpan i luften.
+    for (const event of state.events) {
+      if (event.type === 'searchedEmpty') this.reaction = { kind: 'shrug', since: time };
+      if (event.type === 'sockFound') this.reaction = { kind: 'holdUp', since: time };
+    }
+    if (this.reaction && time - this.reaction.since >= REACTION_SECONDS) this.reaction = null;
+    const reaction: Reaction | null = this.reaction
+      ? { kind: this.reaction.kind, age: time - this.reaction.since }
+      : null;
+
     const p = state.player;
-    this.player.group.visible = p.inBooth === null;
+    const frame = playerFrame(state, time, this.player.palette, reaction);
+    this.player.group.visible = frame.visible;
     this.player.group.position.set(p.pos.x, 0, p.pos.z);
     this.player.group.rotation.y = p.facing;
-    this.player.setOutfit(outfitOf(state.tasks));
-    if (p.stunKind === 'slip') {
-      this.player.setPose('slip', slipAmount(p.stunLeft, CONFIG.puddles.slipSeconds));
-    } else {
-      this.player.setPose('stand');
-    }
-    // Efter rundans slut står simuleringen still. Då ska ingen springa på stället.
-    this.player.animate(time, playing && p.moving);
+    // Klädseln sätts före posen: i handduk hålls posen innanför handduken.
+    this.player.setLook(frame.look);
+    this.player.setPose(frame.pose);
+    this.player.setCarry(frame.carry);
+
+    // Trunkens lock står öppet medan spelaren packar.
+    const packing = frame.activity.kind === 'packTrunk' ? frame.activity.progress : 0;
+    openTrunk(this.trunk, smooth(Math.min(packing, 1 - packing) * 6));
 
     const c = state.chatty;
     this.chatty.group.position.set(c.pos.x, 0, c.pos.z);
     this.chatty.group.rotation.y = c.facing;
-    this.chatty.animate(time, playing && c.moving);
+    if (playing && c.phase === 'talking') this.chatty.setPose(talkPose(time));
+    else if (playing && c.moving) this.chatty.setPose(walkPose(time, false));
+    else this.chatty.setPose(standPose(time + 1.3));
+
+    this.seated.forEach((character, i) => character.setPose(sitPose(time, i)));
 
     const parentPhase = state.parent.phase;
     this.parent.group.visible = playing && (parentPhase === 'watching' || parentPhase === 'talking');
+    this.parent.setPose(parentPhase === 'talking' ? talkPose(time) : standPose(time + 0.7));
     this.cone.visible = playing && parentPhase === 'watching';
     this.exclamation.visible = playing && parentPhase === 'warning';
     this.exclamation.position.y = 2.5 + Math.sin(time * 12) * 0.12;
@@ -146,11 +181,27 @@ export class GameView {
       view.steam.children.forEach((puff, j) => {
         puff.position.y = (puff.userData.baseY as number) + Math.sin(time * 2 + j * 1.7) * 0.12;
       });
+      // Draperiet glider för när båset blir upptaget och undan när det blir ledigt.
+      const wanted = busy ? 1 : CURTAIN_OPEN;
+      view.curtain.scale.z += (wanted - view.curtain.scale.z) * 0.2;
+      view.splash.visible = busy;
+      view.splash.children.forEach((drop) => {
+        drop.position.y = 2.25 + Math.abs(Math.sin(time * 7 + (drop.userData.phase as number))) * 0.3;
+      });
+      // Kallt vatten: spelarens bås skakar till och stänket blir blått.
+      const cold = p.inBooth === i && state.showers.coldLeft > 0;
+      view.splashMaterial.color.setHex(cold ? SPLASH_COLD : SPLASH_WARM);
+      view.group.position.x = cold ? Math.sin(time * 45) * 0.025 : 0;
     });
 
+    // Väggklockan går ett varv på en runda.
+    const total = state.elapsed + state.timeLeft;
+    this.room.clockHand.rotation.z = total > 0 ? (-state.elapsed / total) * Math.PI * 2 : 0;
+
     this.sock.visible = !state.sock.found;
-    this.bag.visible = !state.tasks.grabBag;
-    this.stick.visible = !state.tasks.grabBag;
+    // Väskan och klubban står kvar tills spelaren bär dem.
+    this.bag.visible = !frame.carry.bag;
+    this.stick.visible = !frame.carry.bag;
 
     // Pilen göms vid dörren när det knackar eller föräldern står där: annars krockar den
     // med utropstecknet och förälderns huvud, och spelaren ska ändå inte gå dit just då.

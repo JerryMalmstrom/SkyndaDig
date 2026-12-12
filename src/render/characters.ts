@@ -1,7 +1,22 @@
 import * as THREE from 'three';
 import type { Outfit } from '../sim/tasks';
+import {
+  BODY_PARTS,
+  DEFAULT_HOODIE,
+  GARMENTS,
+  lookFor,
+  EMPTY_HANDS,
+  SKIN,
+  type Carry,
+  type Look,
+  type Palette,
+} from './outfits';
+import { towelSafe, type Pose } from './poses';
+import { buildRig } from './rig';
+import { capsule, dome, part, roundedBox, tube } from './shapes';
 
-export type Pose = 'stand' | 'slip' | 'sit';
+export { EMPTY_HANDS, SKIN, type Carry } from './outfits';
+export { slipAmount } from './poses';
 
 export interface CharacterOptions {
   /** Färg på matchtröja och hjälm. */
@@ -12,212 +27,121 @@ export interface CharacterOptions {
   skin?: number;
   /** 1 = barn. Vuxna är lite större. */
   scale?: number;
+  /** Något som skiljer figuren från de andra: keps eller jackkrage. */
+  accessory?: 'cap' | 'collar';
 }
 
 export interface CharacterView {
   group: THREE.Group;
+  palette: Palette;
+  /** Ett av de fyra klädlägena. */
   setOutfit(outfit: Outfit): void;
-  /** `amount` gäller halkposen: 0 = står upp, 1 = ligger på rygg. */
-  setPose(pose: Pose, amount?: number): void;
-  animate(time: number, moving: boolean): void;
-}
-
-/** Hudfärgen. Bara huvud, armar och ben nedanför knäna får ha den (se testerna om klädsel). */
-export const SKIN = 0xf2c9a0;
-const HOCKEY_PANTS = 0x1f2937;
-const BASE_LAYER = 0x4b5563;
-const TOWEL = 0xfafafa;
-const JEANS = 0x1e3a8a;
-const DEFAULT_HOODIE = 0x2563eb;
-
-/** Hur långt benen svänger i varje steg, i radianer. */
-const STRIDE = 0.7;
-/**
- * I handduk tar figuren korta steg. Då håller sig låren innanför handduken ända ned
- * till knäna, i stället för att sticka ut genom den.
- */
-const TOWEL_STRIDE = 0.2;
-
-/** Så lång tid tar det att ramla omkull och att resa sig igen vid en halkning. */
-const SLIP_TRANSITION = 0.2;
-
-/**
- * Hur långt nedtippad figuren är under en halkning: 0 = står upp, 1 = ligger på rygg.
- * Figuren tippar ned i början av halkningen och reser sig lagom till att den är över.
- * @param stunLeft Sekunder som är kvar av halkningen.
- * @param total Hur länge hela halkningen varar.
- */
-export function slipAmount(stunLeft: number, total: number): number {
-  const falling = (total - stunLeft) / SLIP_TRANSITION;
-  const rising = stunLeft / SLIP_TRANSITION;
-  const t = Math.min(1, Math.max(0, Math.min(falling, rising)));
-  // Mjuk start och mjukt stopp.
-  return t * t * (3 - 2 * t);
-}
-
-type Part = THREE.Mesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
-
-function part(width: number, height: number, depth: number, color: number): Part {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(width, height, depth),
-    new THREE.MeshLambertMaterial({ color }),
-  );
-  mesh.castShadow = true;
-  return mesh;
+  /** Ett utseende mitt i ett ombyte (se outfits.ts). */
+  setLook(look: Look): void;
+  setPose(pose: Pose): void;
+  setCarry(carry: Carry): void;
 }
 
 /**
- * En klossig, tecknad figur. Figuren är alltid påklädd: hockeyutrustning,
+ * En rundad, tecknad figur med leder. Figuren är alltid påklädd: hockeyutrustning,
  * underställ, handduk från bröstet till knäna, eller vardagskläder.
  */
 export function createCharacter(options: CharacterOptions): CharacterView {
-  const skin = options.skin ?? SKIN;
-  const hoodie = options.hoodie ?? DEFAULT_HOODIE;
-
-  // `group` flyttas och vrids av spelet. `body` används för poser (ligga, sitta).
-  const group = new THREE.Group();
-  const body = new THREE.Group();
-  group.add(body);
-  if (options.scale) group.scale.setScalar(options.scale);
-
-  const torso = part(0.5, 0.55, 0.3, options.jersey);
-  torso.name = 'bål';
-  torso.position.y = 0.875;
-  const head = part(0.34, 0.34, 0.32, skin);
-  head.name = 'huvud';
-  head.position.y = 1.34;
-  const hair = part(0.36, 0.12, 0.34, options.hair);
-  hair.position.y = 1.53;
-  // Hjälmen: en kupa ovanför ögonen och ett skydd runt öron och nacke. Ingen del sticker
-  // fram framför ansiktet, så ögonen syns även snett uppifrån.
-  const helmet = new THREE.Group();
-  helmet.name = 'hjälm';
-  const dome = part(0.42, 0.2, 0.4, options.jersey);
-  dome.position.set(0, 1.51, -0.03);
-  const earGuard = part(0.42, 0.16, 0.26, options.jersey);
-  earGuard.position.set(0, 1.33, -0.1);
-  helmet.add(dome, earGuard);
-  const pads = part(0.74, 0.18, 0.36, options.jersey);
-  pads.position.y = 1.1;
-  // Handduken räcker från bröstet (bålens överkant, y 1,15) ned till knäna (y 0,3).
-  const towel = part(0.56, 0.86, 0.36, TOWEL);
-  towel.name = 'handduk';
-  towel.position.y = 0.73;
-  body.add(torso, head, hair, helmet, pads, towel);
-
-  for (const x of [-0.08, 0.08]) {
-    const eye = part(0.05, 0.05, 0.02, 0x111827);
-    eye.name = x < 0 ? 'vänster öga' : 'höger öga';
-    eye.castShadow = false;
-    eye.position.set(x, 1.37, 0.165);
-    body.add(eye);
-  }
-
-  // Armar och ben hänger i en led (pivot) så att de kan svänga när figuren går.
-  const limb = (x: number, y: number, w: number, h: number, d: number, color: number) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const mesh = part(w, h, d, color);
-    mesh.position.y = -h / 2;
-    pivot.add(mesh);
-    body.add(pivot);
-    return { pivot, mesh };
+  const palette: Palette = {
+    jersey: options.jersey,
+    hoodie: options.hoodie ?? DEFAULT_HOODIE,
+    skin: options.skin ?? SKIN,
   };
-  const legL = limb(-0.13, 0.6, 0.2, 0.6, 0.22, HOCKEY_PANTS);
-  const legR = limb(0.13, 0.6, 0.2, 0.6, 0.22, HOCKEY_PANTS);
-  legL.mesh.name = 'ben';
-  legR.mesh.name = 'ben';
-  const armL = limb(-0.33, 1.12, 0.14, 0.5, 0.16, options.jersey);
-  const armR = limb(0.33, 1.12, 0.14, 0.5, 0.16, options.jersey);
+  const rig = buildRig(options.hair, options.jersey);
+  if (options.scale) rig.root.scale.setScalar(options.scale);
 
-  const gloves = [armL, armR].map((arm) => {
-    const glove = part(0.2, 0.18, 0.22, HOCKEY_PANTS);
-    glove.position.y = -0.5;
-    arm.pivot.add(glove);
-    return glove;
+  // Huvud och hals har alltid hudfärg.
+  rig.head.traverse((object) => {
+    if (object instanceof THREE.Mesh && (object.name === 'huvud' || object.name === 'hals')) {
+      (object.material as THREE.MeshLambertMaterial).color.setHex(palette.skin);
+    }
   });
 
-  const paint = (mesh: Part, color: number): void => {
-    mesh.material.color.setHex(color);
-  };
-  const paintLimbs = (arms: number, legs: number): void => {
-    paint(armL.mesh, arms);
-    paint(armR.mesh, arms);
-    paint(legL.mesh, legs);
-    paint(legR.mesh, legs);
-  };
+  if (options.accessory === 'cap') {
+    const cap = new THREE.Group();
+    cap.name = 'keps';
+    const crown = part(dome(0.205), 0xdc2626, 'kulle');
+    crown.position.y = 0.2;
+    const peak = part(roundedBox(0.22, 0.025, 0.18, 0.01), 0xdc2626, 'skärm');
+    peak.position.set(0, 0.22, 0.24);
+    cap.add(crown, peak);
+    rig.head.add(cap);
+  }
+  if (options.accessory === 'collar') {
+    const collar = part(tube(0.13, 0.17, 0.09, true), palette.hoodie, 'krage');
+    collar.position.y = 0.03;
+    (collar.material as THREE.MeshLambertMaterial).side = THREE.DoubleSide;
+    collar.position.y += rig.head.position.y;
+    rig.torso.add(collar);
+  }
 
-  let pose: Pose = 'stand';
-  let slip = 0;
-  let stride = STRIDE;
-  let outfit: Outfit = 'gear';
+  // Det figuren kan bära på. Allt finns hela tiden och tänds vid behov.
+  const shoulderTowel = part(capsule(0.07, 0.34), 0xfafafa, 'handduk på axeln');
+  shoulderTowel.rotation.x = Math.PI / 2;
+  shoulderTowel.position.set(-0.2, 0.56, 0);
+  rig.torso.add(shoulderTowel);
 
-  const applyPose = (): void => {
-    body.rotation.set(0, 0, 0);
-    body.position.set(0, 0, 0);
-    for (const l of [legL, legR, armL, armR]) l.pivot.rotation.x = 0;
-    if (pose === 'slip') {
-      // Tippar bakåt och hamnar på rygg med ansiktet uppåt.
-      body.rotation.x = (-Math.PI / 2) * slip;
-      body.position.set(0, 0.2 * slip, 0.7 * slip);
+  const handTowel = part(roundedBox(0.3, 0.1, 0.16, 0.04), 0xfafafa, 'handduk i handen');
+  handTowel.position.set(0, -0.06, 0.02);
+  rig.handR.add(handTowel);
+
+  const sock = part(roundedBox(0.09, 0.26, 0.11, 0.04), 0xef4444, 'strumpa i handen');
+  sock.position.set(0, -0.14, 0);
+  rig.handR.add(sock);
+
+  const pack = part(roundedBox(0.4, 0.3, 0.2, 0.07), 0xf59e0b, 'väska');
+  pack.position.set(0, 0.28, -0.24);
+  const stick = new THREE.Group();
+  const shaft = part(roundedBox(0.045, 1.3, 0.045, 0.02), 0xfbbf24, 'klubbskaft');
+  shaft.position.y = 0.55;
+  const blade = part(roundedBox(0.05, 0.08, 0.3, 0.02), 0x111827, 'klubblad');
+  blade.position.set(0, 1.2, 0.13);
+  stick.add(shaft, blade);
+  // Klubban hålls i höger hand med bladet uppåt.
+  stick.position.set(0, -0.1, 0);
+  stick.rotation.x = 0.25;
+  rig.handR.add(stick);
+  rig.torso.add(pack);
+
+  let wearingTowel = false;
+
+  const setLook = (look: Look): void => {
+    for (const id of BODY_PARTS) {
+      for (const mesh of rig.parts[id]) mesh.material.color.setHex(look.colors[id]);
     }
-    // I handduk sitter figuren aldrig. Sittposen svänger fram låren, och då skulle de sticka
-    // ut bara framför handduken. Figuren står i stället, med låren kvar innanför den.
-    if (pose === 'sit' && outfit !== 'towel') {
-      legL.pivot.rotation.x = -Math.PI / 2;
-      legR.pivot.rotation.x = -Math.PI / 2;
-      body.position.y = -0.12;
+    for (const garment of GARMENTS) {
+      for (const object of rig.garments[garment]) object.visible = look.show[garment];
     }
+    wearingTowel = look.show.towel;
   };
 
-  const setOutfit = (next: Outfit): void => {
-    outfit = next;
-    const gear = outfit === 'gear';
-    helmet.visible = gear;
-    pads.visible = gear;
-    for (const glove of gloves) glove.visible = gear;
-    hair.visible = !gear;
-    towel.visible = outfit === 'towel';
-    stride = outfit === 'towel' ? TOWEL_STRIDE : STRIDE;
-    switch (outfit) {
-      case 'gear':
-        paint(torso, options.jersey);
-        paintLimbs(options.jersey, HOCKEY_PANTS);
-        break;
-      case 'baseLayer':
-        paint(torso, BASE_LAYER);
-        paintLimbs(BASE_LAYER, BASE_LAYER);
-        break;
-      case 'towel':
-        paint(torso, TOWEL);
-        paintLimbs(skin, skin);
-        break;
-      case 'clothes':
-        paint(torso, hoodie);
-        paintLimbs(hoodie, JEANS);
-        break;
-    }
-    // Sittposen beror på klädläget (se applyPose), så den ställs om när kläderna byts.
-    if (pose === 'sit') applyPose();
+  const setPose = (pose: Pose): void => {
+    // I handduk hålls stegen korta och ryggen rak, så att bål och lår stannar innanför den.
+    rig.applyPose(wearingTowel ? towelSafe(pose) : pose);
   };
 
-  const setPose = (next: Pose, amount = 1): void => {
-    const nextSlip = next === 'slip' ? Math.min(1, Math.max(0, amount)) : 0;
-    if (next === pose && nextSlip === slip) return;
-    pose = next;
-    slip = nextSlip;
-    applyPose();
+  const setCarry = (carry: Carry): void => {
+    shoulderTowel.visible = carry.shoulderTowel;
+    handTowel.visible = carry.handTowel;
+    sock.visible = carry.sock;
+    pack.visible = carry.bag;
+    stick.visible = carry.bag;
   };
 
-  const animate = (time: number, moving: boolean): void => {
-    if (pose !== 'stand') return;
-    const phase = moving ? Math.sin(time * 11) : 0;
-    legL.pivot.rotation.x = phase * stride;
-    legR.pivot.rotation.x = -phase * stride;
-    armL.pivot.rotation.x = -phase * STRIDE * 0.8;
-    armR.pivot.rotation.x = phase * STRIDE * 0.8;
-  };
+  setLook(lookFor('gear', palette));
+  setCarry(EMPTY_HANDS);
 
-  setOutfit('gear');
-  return { group, setOutfit, setPose, animate };
+  return {
+    group: rig.root,
+    palette,
+    setOutfit: (outfit) => setLook(lookFor(outfit, palette)),
+    setLook,
+    setPose,
+    setCarry,
+  };
 }

@@ -1,14 +1,19 @@
 import * as THREE from 'three';
-import { SKIN } from '../src/render/characters';
+import { SKIN, TOWEL } from '../src/render/outfits';
 
 // Hjälp för testerna som vaktar att figurerna aldrig visas nakna. Allt här utgår från det som
-// faktiskt ritas: synliga meshar, deras färg och var de ligger. Inga interna flaggor.
+// faktiskt ritas: synliga delar, deras färg och var de ligger. Inga interna flaggor utöver
+// zonmärkningen (`userData.zone`), som själv kontrolleras av `coreParts`.
 
 type Part = THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
 
-/** Så nära hudfärgen (avstånd i RGB, 0–255 per kanal) räknas en färg som hud. */
-const SKIN_TOLERANCE = 40;
-const EPSILON = 1e-6;
+/** Så nära en färg (avstånd i RGB, 0–255 per kanal) räknas en annan färg som samma. */
+const COLOR_TOLERANCE = 40;
+/** Så långt utanför handduken en punkt får ligga (meter). Rundade former är inte exakta. */
+const TOWEL_TOLERANCE = 0.012;
+
+/** Delar som måste finnas i kärnan på varje figur, och hur många av varje. */
+const CORE_NAMES: Readonly<Record<string, number>> = { bål: 1, höfter: 1, lår: 2 };
 
 /** Sant om objektet ritas: det självt och alla dess föräldrar är synliga. */
 export function isDrawn(object: THREE.Object3D): boolean {
@@ -29,8 +34,11 @@ function colorDistance(a: number, b: number): number {
   );
 }
 
+const looksLike = (mesh: Part, color: number): boolean =>
+  colorDistance(colorOf(mesh), color) < COLOR_TOLERANCE;
+
 /** Alla meshar med ett visst namn under `root`. */
-function named(root: THREE.Object3D, name: string): Part[] {
+export function named(root: THREE.Object3D, name: string): Part[] {
   const found: Part[] = [];
   root.traverse((object) => {
     if (object.name === name && object instanceof THREE.Mesh) found.push(object as Part);
@@ -38,110 +46,103 @@ function named(root: THREE.Object3D, name: string): Part[] {
   return found;
 }
 
-function localBox(mesh: Part): THREE.Box3 {
-  mesh.geometry.computeBoundingBox();
-  return mesh.geometry.boundingBox!.clone();
-}
-
-/** Räknar om punkter från `from`s egna koordinater till `to`s. Världsmatriserna ska vara färska. */
-function between(from: THREE.Object3D, to: THREE.Object3D): THREE.Matrix4 {
-  return to.matrixWorld.clone().invert().multiply(from.matrixWorld);
-}
-
-/** Sant om hela `mesh` ligger innanför `cover`. */
-function isInside(mesh: Part, cover: Part): boolean {
-  const box = localBox(mesh);
-  const room = localBox(cover).expandByScalar(EPSILON);
-  const toCover = between(mesh, cover);
-  for (const x of [box.min.x, box.max.x]) {
-    for (const y of [box.min.y, box.max.y]) {
-      for (const z of [box.min.z, box.max.z]) {
-        if (!room.containsPoint(new THREE.Vector3(x, y, z).applyMatrix4(toCover))) return false;
-      }
-    }
-  }
-  return true;
+/** Figurerna under `root`: gruppen ovanför varje kropp. */
+export function figuresIn(root: THREE.Object3D): THREE.Object3D[] {
+  const figures: THREE.Object3D[] = [];
+  root.traverse((object) => {
+    if (object.name === 'kropp' && object.parent) figures.push(object.parent);
+  });
+  return figures;
 }
 
 /**
- * Sant om handduken täcker benet ned till knät: knät (benets mitt) ligger innanför handduken,
- * och ingen del av benet sticker ut genom handduken ovanför dess nederkant. Benet får alltså
- * bara komma ut nedåt, genom öppningen, och först i knähöjd.
+ * Figurens kärna: bål, höfter och lår. Kastar fel om någon del saknas eller inte är märkt
+ * som kärna, så att en omdöpt eller felmärkt del inte smiter förbi granskningen.
  */
-function coversThigh(leg: Part, towel: Part): boolean {
-  const box = localBox(leg);
-  const cloth = localBox(towel);
-  const room = cloth.clone().expandByScalar(EPSILON);
-  const toTowel = between(leg, towel);
+export function coreParts(figure: THREE.Object3D): Part[] {
+  const core: Part[] = [];
+  for (const [name, count] of Object.entries(CORE_NAMES)) {
+    const parts = named(figure, name);
+    if (parts.length !== count) {
+      throw new Error(`figuren har ${parts.length} delar som heter ${name}, väntade ${count}`);
+    }
+    for (const mesh of parts) {
+      if (mesh.userData.zone !== 'core') throw new Error(`${name} är inte märkt som kärna`);
+      core.push(mesh);
+    }
+  }
+  return core;
+}
 
-  const knee = box.getCenter(new THREE.Vector3()).applyMatrix4(toTowel);
-  if (!room.containsPoint(knee)) return false;
+/** Sant om punkten (i handdukens egna koordinater) ligger innanför handdukens form. */
+function insideTowel(point: THREE.Vector3, towel: Part): boolean {
+  const shape = (towel.geometry as THREE.CylinderGeometry).parameters;
+  const half = shape.height / 2;
+  if (point.y < -half - TOWEL_TOLERANCE || point.y > half + TOWEL_TOLERANCE) return false;
+  // Radien ändras rakt mellan nederkant och överkant.
+  const t = THREE.MathUtils.clamp((point.y + half) / shape.height, 0, 1);
+  const radius = THREE.MathUtils.lerp(shape.radiusBottom, shape.radiusTop, t);
+  // Handduken är hoptryckt på djupet (scale.z). Toleransen räknas i världens mått.
+  const scale = towel.getWorldScale(new THREE.Vector3());
+  const outside = Math.hypot(point.x, point.z) - radius;
+  return outside * Math.min(scale.x, scale.z) <= TOWEL_TOLERANCE;
+}
 
-  // Gå igenom benet som ett tätt rutnät av punkter.
-  const steps = { x: 6, y: 40, z: 6 };
+/** Sant om varje hörnpunkt i `mesh` ligger innanför handduken. */
+function isUnderTowel(mesh: Part, towel: Part): boolean {
+  const toTowel = towel.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+  const position = mesh.geometry.getAttribute('position');
   const point = new THREE.Vector3();
-  for (let i = 0; i <= steps.x; i++) {
-    for (let j = 0; j <= steps.y; j++) {
-      for (let k = 0; k <= steps.z; k++) {
-        point
-          .set(
-            THREE.MathUtils.lerp(box.min.x, box.max.x, i / steps.x),
-            THREE.MathUtils.lerp(box.min.y, box.max.y, j / steps.y),
-            THREE.MathUtils.lerp(box.min.z, box.max.z, k / steps.z),
-          )
-          .applyMatrix4(toTowel);
-        const aboveHem = point.y >= cloth.min.y;
-        if (aboveHem && !room.containsPoint(point)) return false;
-      }
-    }
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i).applyMatrix4(toTowel);
+    if (!insideTowel(point, towel)) return false;
   }
   return true;
 }
 
 /**
- * De delar av figuren som syns nakna: en hudfärgad bål som inte ligger helt innanför en synlig
- * handduk, eller ett hudfärgat lår som sticker ut ur den. En tom lista betyder att figuren är
- * påklädd. En figur som inte ritas alls är inte heller naken.
+ * Det som är fel med klädseln hos figurerna under `root`. En tom lista betyder att alla är
+ * påklädda. Reglerna, för varje figur som ritas:
+ *  1. Kärnan (bål, höfter, lår) har aldrig hudfärg.
+ *  2. Syns en handduk ligger hela kärnan innanför den.
+ *  3. Kärna i handdukens färg utan synlig handduk godtas inte: då saknas handduken.
+ * En figur som inte ritas alls har inget att anmärka på.
  *
- * @param figure Figurens grupp, eller något ovanför den (t.ex. hela scenen).
+ * @param root Figurens grupp, eller något ovanför den (t.ex. hela scenen).
  */
-export function nakedParts(figure: THREE.Object3D): string[] {
-  figure.updateMatrixWorld(true);
-  const naked: string[] = [];
+export function nakedParts(root: THREE.Object3D): string[] {
+  root.updateMatrixWorld(true);
+  const problems: string[] = [];
+  const figures = figuresIn(root);
+  if (figures.length === 0) throw new Error('hittar ingen figur att granska');
 
-  const torsos = named(figure, 'bål');
-  if (torsos.length === 0) throw new Error('hittar ingen bål att granska');
-
-  for (const torso of torsos) {
-    // Varje figur granskas för sig: bål → kropp → figurens grupp.
-    const root = torso.parent?.parent;
-    if (!root) throw new Error('bålen sitter inte i en figur');
-    const legs = named(root, 'ben');
-    const heads = named(root, 'huvud');
-    if (legs.length !== 2) throw new Error(`figuren har ${legs.length} ben, väntade 2`);
+  for (const figure of figures) {
+    const heads = named(figure, 'huvud');
     if (heads.length !== 1) throw new Error('figuren saknar huvud');
-
     // Hud är både kodens hudfärg och den färg som just den här figurens huvud har.
     const skins = [SKIN, colorOf(heads[0])];
-    const isSkin = (mesh: Part): boolean =>
-      skins.some((skin) => colorDistance(colorOf(mesh), skin) < SKIN_TOLERANCE);
-    // En handduk räknas bara om den syns och inte själv är hudfärgad.
-    const towels = named(root, 'handduk').filter((towel) => isDrawn(towel) && !isSkin(towel));
+    const towels = named(figure, 'handduk').filter(isDrawn);
 
-    if (isDrawn(torso) && isSkin(torso) && !towels.some((towel) => isInside(torso, towel))) {
-      naked.push('bål');
-    }
-    for (const leg of legs) {
-      if (isDrawn(leg) && isSkin(leg) && !towels.some((towel) => coversThigh(leg, towel))) {
-        naked.push('lår');
+    for (const mesh of coreParts(figure)) {
+      if (!isDrawn(mesh)) continue;
+      if (skins.some((skin) => looksLike(mesh, skin))) {
+        problems.push(`${mesh.name} är hudfärgad`);
+        continue;
+      }
+      if (towels.length > 0) {
+        if (!towels.some((towel) => isUnderTowel(mesh, towel))) {
+          problems.push(`${mesh.name} sticker ut ur handduken`);
+        }
+      } else if (looksLike(mesh, TOWEL)) {
+        problems.push(`${mesh.name} är handduksvit men handduken syns inte`);
       }
     }
   }
-  return naked;
+  return problems;
 }
 
 /** Sant om delen är hudfärgad (eller så nära att den ser ut som hud). */
 export function isSkinColored(mesh: THREE.Object3D): boolean {
   if (!(mesh instanceof THREE.Mesh)) throw new Error('delen är ingen mesh');
-  return colorDistance(colorOf(mesh as Part), SKIN) < SKIN_TOLERANCE;
+  return looksLike(mesh as Part, SKIN);
 }
