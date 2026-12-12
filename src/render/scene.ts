@@ -90,7 +90,9 @@ export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'ful
   // I läget `kopia` ritar WebGL i en yta som aldrig visas. Bilden kopieras sedan till
   // den synliga ytan som en vanlig 2D-bild. Det kringgår webbläsare som ritar 3D-bilden
   // men inte får fram den på skärmen.
-  const copyTo = mode === 'kopia' ? canvas.getContext('2d') : null;
+  // `willReadFrequently` ger en 2D-yta som ligger i vanligt minne i stället för på
+  // grafikkortet. Den visas då samma väg som en vanlig bild på en webbsida.
+  const copyTo = mode === 'kopia' ? canvas.getContext('2d', { willReadFrequently: true }) : null;
   const glCanvas = copyTo ? document.createElement('canvas') : canvas;
   // Three.js ber alltid om en genomskinlig yta. I läget `opak` skapar vi ytan själva,
   // utan genomskinlighet, så att webbläsaren kan visa den som en vanlig tät bild.
