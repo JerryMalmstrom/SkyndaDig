@@ -135,6 +135,19 @@ describe('Game: rundans längd', () => {
     expect(game.state.timeLeft).toBe(CONFIG.roundSeconds);
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -5])(
+    'start faller tillbaka på den vanliga längden för skräpvärdet %f',
+    (bad) => {
+      const game = new Game();
+      game.start(1, bad);
+      expect(game.state.phase).toBe('playing');
+      expect(game.state.timeLeft).toBe(CONFIG.roundSeconds);
+      // Rundan tar slut som vanligt.
+      idle(game, CONFIG.roundSeconds + 1);
+      expect(game.state.phase).toBe('lost');
+    },
+  );
+
   it('start kan få en egen längd, och då tar tiden slut efter så många sekunder', () => {
     const game = new Game();
     game.start(1, 10);
@@ -625,6 +638,26 @@ describe('guideTarget', () => {
     expect(guideTarget(s)).toEqual(SPOT);
     s.tasks.dry = s.tasks.dress = s.tasks.grabBag = true;
     expect(guideTarget(s)).toEqual(DOOR);
+  });
+
+  it('pilen stannar på spelarens eget bås under duschen, även om ett närmare är ledigt', () => {
+    const game = calmGame();
+    const s = game.state;
+    s.tasks.undress = s.tasks.packTrunk = true;
+    // Spelaren står i bås 0 men lite närmare bås 1, som är ledigt.
+    s.player.inBooth = 0;
+    s.showers.booths[0].occupant = 'player';
+    s.player.pos = { x: BOOTH_STATIONS[0].x, z: BOOTH_STATIONS[0].z + 1.2 };
+    expect(isBoothFree(s.showers, 1)).toBe(true);
+    expect(guideTarget(s)).toBe(BOOTH_STATIONS[0]);
+    // Pilen pekar på samma bås som handlingen gäller.
+    s.player.pos = { x: BOOTH_STATIONS[0].x, z: BOOTH_STATIONS[0].z + 0.9 };
+    expect(findAction(s)).toMatchObject({ task: 'shower', booth: 0 });
+    expect(guideTarget(s)).toBe(BOOTH_STATIONS[0]);
+
+    // När duschen är klar pekar pilen vidare som vanligt.
+    s.tasks.shower = true;
+    expect(guideTarget(s)).toEqual(SPOT);
   });
 
   it('visar ingen pil när alla duschar är upptagna', () => {

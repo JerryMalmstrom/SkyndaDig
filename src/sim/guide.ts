@@ -20,10 +20,14 @@ export function guideTarget(s: GameState): Vec2 | null {
     case 'exit':
       return DOOR;
     case 'shower': {
+      // Den som står i ett bås duschar klart där (se findAction). Pilen stannar på det båset
+      // och hoppar inte till ett annat som råkar ligga närmare.
+      const own = s.player.inBooth;
+      if (own !== null) return BOOTH_STATIONS[own];
       let best: Vec2 | null = null;
       BOOTH_STATIONS.forEach((pos, i) => {
-        const usable = isBoothFree(s.showers, i) || s.player.inBooth === i;
-        if (usable && (best === null || dist(s.player.pos, pos) < dist(s.player.pos, best))) {
+        const free = isBoothFree(s.showers, i);
+        if (free && (best === null || dist(s.player.pos, pos) < dist(s.player.pos, best))) {
           best = pos;
         }
       });

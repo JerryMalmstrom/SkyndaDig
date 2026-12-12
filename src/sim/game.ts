@@ -172,10 +172,16 @@ export class Game {
     this.chattyRng = forkRng(rng);
   }
 
-  /** Startar en ny runda. Samma frö ger samma hinder. `roundSeconds` är tiden på klockan. */
+  /**
+   * Startar en ny runda. Samma frö ger samma hinder. `roundSeconds` är tiden på klockan.
+   * Skräpvärden (NaN, oändligt, noll eller negativt) ger den vanliga längden: annars skulle
+   * rundan aldrig ta slut, eller vara slut innan den börjat.
+   */
   start(seed: number, roundSeconds: number = CONFIG.roundSeconds): void {
     const rng = createRng(seed);
-    this.state = buildState(seed, 'playing', rng, roundSeconds);
+    const valid = Number.isFinite(roundSeconds) && roundSeconds > 0;
+    const seconds = valid ? roundSeconds : CONFIG.roundSeconds;
+    this.state = buildState(seed, 'playing', rng, seconds);
     this.parentRng = forkRng(rng);
     this.chattyRng = forkRng(rng);
     this.state.events.push({ type: 'started' });
