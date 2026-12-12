@@ -66,6 +66,19 @@ describe('hela rundor med riktiga hinder', () => {
     for (const seed of SEEDS) expect(playRound(seed, 1 / 30).state.tasks.towel, `frö ${seed}`).toBe(false);
   });
 
+  // Balansmålet för momenten: en bot i mänsklig takt ska ha gott om tid över. Når den inte
+  // hit ska talen i CONFIG.minigames ändras, inte botens skicklighet eller rundans längd.
+  it('balansen: boten vinner minst 95 % av 100 rundor och har i median minst 25 s kvar', () => {
+    const left: number[] = [];
+    for (let seed = 1; seed <= 100; seed++) {
+      const { phase, state } = playRound(seed, 1 / 60);
+      left.push(phase === 'won' ? state.timeLeft : 0);
+    }
+    left.sort((a, b) => a - b);
+    expect(left.filter((seconds) => seconds > 0).length).toBeGreaterThanOrEqual(95);
+    expect((left[49] + left[50]) / 2).toBeGreaterThanOrEqual(25);
+  });
+
   describe('boten spelar momenten i mänsklig takt', () => {
     interface Sample {
       /** Tiden då bildrutan började. */
