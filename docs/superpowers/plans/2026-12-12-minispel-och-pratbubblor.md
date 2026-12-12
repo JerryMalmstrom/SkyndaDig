@@ -36,7 +36,7 @@ Dessa typer är gränssnittet mellan uppgifterna. Namn och fält ska vara exakt 
 // src/sim/direction.ts
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
-/** Riktningen inmatningen pekar åt, eller null. Utslag över 0,5; störst axel vinner. */
+/** Riktningen inmatningen pekar åt, eller null. Utslag på minst 0,5; störst axel vinner. */
 export function directionOf(input: InputState): Direction | null;
 
 /** Riktningen som just trycktes: `now` har en riktning som `before` inte hade. Annars null. */
@@ -173,7 +173,7 @@ Rena moduler i simuleringen. Ingenting annat i spelet ändras.
 
 **Regler** (spec avsnitt 2 och 3), utöver typerna ovan:
 
-- `directionOf`: ingen riktning om både `|moveX|` och `|moveZ|` är högst 0,5. Annars den axel som har störst belopp; vid exakt lika vinner den vågräta.
+- `directionOf`: ingen riktning om både `|moveX|` och `|moveZ|` är under 0,5 (Shift + pil ger precis 0,5 och ska räknas). Annars den axel som har störst belopp; vid exakt lika vinner den vågräta.
 - `alternate`: ett tryck räknas om det ligger på rätt axel och är `next` (eller om `next` är null). Efter ett räknat tryck blir `next` motsatt riktning. Tryck på fel axel eller samma håll igen räknas inte och ger ingen händelse. Varje räknat tryck ger `step`.
 - `timing`: markören rör sig `1 / sweepSeconds` per sekund och vänder i ändarna utan att tappa tid (överskjutande sträcka följer med). Tryck `down`: om `blocked > 0` händer inget; ligger markören i fältet `0.5 ± zoneWidth / 2` blir det `hit` och `hits` ökar; annars `miss` och `blocked = missBlock`. Andra riktningar gör ingenting. Markören fortsätter röra sig även när momentet är klart eller blockerat.
 - `balance`: `level` ändras med `drift * driftSpeed * dt` och, om `held` är `left` eller `right`, med `∓/± steerSpeed * dt` (vänster kallare, höger varmare). `level` hålls inom 0–1. `driftLeft` räknas ned; när den når noll dras ett nytt håll (lika chans) och en ny tid i `[driftMin, driftMax)` ur `rng`, och överskjutande tid följer med så att förloppet inte beror på steglängden. `inZone` ökar med `dt` medan `level` ligger i `0.5 ± zoneWidth / 2`. Momentet börjar med `level` 0,5. Ger inga händelser.

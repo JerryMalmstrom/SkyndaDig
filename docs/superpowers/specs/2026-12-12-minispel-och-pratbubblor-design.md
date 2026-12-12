@@ -30,7 +30,7 @@ så den som vill gömma sig när det knackar släpper bara knappen.
 - Man kan aldrig misslyckas helt. Fel kostar bara tid.
 - En riktning räknas som ett tryck när den går från "ingen eller annan riktning" till
   den riktningen. Att hålla en riktning nedtryckt ger alltså ett tryck, inte flera.
-  Spakens läge räknas som en riktning när utslaget är större än hälften, åt den axel som
+  Spakens läge räknas som en riktning när utslaget är minst hälften, åt den axel som
   är störst.
 
 ## 3. Momenten

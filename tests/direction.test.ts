@@ -13,14 +13,29 @@ const UP = input(0, -1);
 const DOWN = input(0, 1);
 
 describe('directionOf', () => {
-  it('inget utslag och svagt utslag (0,5) ger ingen riktning', () => {
+  it('inget utslag och svagt utslag (under 0,5) ger ingen riktning', () => {
     expect(directionOf(NO_INPUT)).toBeNull();
-    expect(directionOf(input(0.5, 0))).toBeNull();
-    expect(directionOf(input(-0.5, 0))).toBeNull();
-    expect(directionOf(input(0, 0.5))).toBeNull();
-    expect(directionOf(input(0, -0.5))).toBeNull();
-    expect(directionOf(input(0.5, -0.5))).toBeNull();
-    expect(directionOf(input(0.51, 0))).toBe('right');
+    expect(directionOf(input(0.49, 0))).toBeNull();
+    expect(directionOf(input(-0.49, 0))).toBeNull();
+    expect(directionOf(input(0, 0.49))).toBeNull();
+    expect(directionOf(input(0, -0.49))).toBeNull();
+    expect(directionOf(input(0.49, -0.49))).toBeNull();
+  });
+
+  it('ett utslag på minst hälften räcker', () => {
+    expect(directionOf(input(0.5, 0))).toBe('right');
+    expect(directionOf(input(-0.5, 0))).toBe('left');
+    expect(directionOf(input(0, 0.5))).toBe('down');
+    expect(directionOf(input(0, -0.5))).toBe('up');
+    expect(directionOf(input(0.5, -0.5))).toBe('right');
+  });
+
+  it('Shift + pil (försiktig gång, styrka 0,5) är också en riktning, så att den fungerar i momenten', () => {
+    expect(directionOf(keysToInput(new Set(['ArrowLeft', 'ShiftLeft'])))).toBe('left');
+    expect(directionOf(keysToInput(new Set(['KeyS', 'ShiftRight'])))).toBe('down');
+    const neutral = keysToInput(new Set(['ShiftLeft', 'Space']));
+    const pressed = keysToInput(new Set(['ShiftLeft', 'Space', 'ArrowRight']));
+    expect(pressedDirection(neutral, pressed)).toBe('right');
   });
 
   it('varje riktning känns igen: moveX positivt är höger, moveZ positivt är nedåt', () => {
