@@ -49,7 +49,8 @@ export class Hud {
 
   constructor(parent: HTMLElement, touch: boolean) {
     this.root = document.createElement('div');
-    this.root.className = 'hud';
+    // Med touchkontroller måste handlingsrutan flytta på sig i smala fönster (se hud.css).
+    this.root.className = touch ? 'hud hud--touch' : 'hud';
     this.root.hidden = true;
     this.root.innerHTML = `
       <div class="hud-timer">0:00</div>

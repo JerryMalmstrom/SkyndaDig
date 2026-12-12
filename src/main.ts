@@ -10,7 +10,9 @@ import { REQUIRED_TASKS } from './sim/tasks';
 import './ui/base.css';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { parseRoundSeconds, pickSeed } from './ui/params';
 import { ResultScreen } from './ui/result';
+import { SoundSwitch } from './ui/sound';
 import { loadBest, safeLocalStorage, saveBest } from './ui/storage';
 
 declare global {
@@ -23,34 +25,46 @@ declare global {
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
 
-/** Fröet från adressen (?seed=123) eller ett slumpat. */
-function pickSeed(): number {
-  const raw = new URLSearchParams(window.location.search).get('seed');
-  const fromUrl = raw === null || raw.trim() === '' ? NaN : Number(raw);
-  return Number.isFinite(fromUrl) ? fromUrl : Math.floor(Math.random() * 2 ** 31);
-}
+/** Så länge efter starten får startvisslan låta, om ljudet är segt att komma igång (s). */
+const START_SOUND_GRACE = 1;
 
 function boot(): void {
   const context = createScene(canvas);
   const game = new Game();
   window.__game = game;
 
+  // Adressen kan ange frö (?seed=123) och rundans längd i sekunder (?tid=60).
+  const search = window.location.search;
+  const roundSeconds = parseRoundSeconds(search);
+
   const view = new GameView(context.scene);
   const keyboard = new Keyboard(window);
-  const touch = isTouchDevice() ? new TouchControls(ui) : null;
+  const touchDevice = isTouchDevice();
+  const touch = touchDevice ? new TouchControls(ui) : null;
   const hud = new Hud(ui, touch !== null);
   const sfx = new Sfx();
+  const sound = new SoundSwitch((enabled) => {
+    sfx.enabled = enabled;
+  });
   const store = safeLocalStorage();
 
   const startRound = (): void => {
-    sfx.unlock();
-    game.start(pickSeed());
+    // Ett tryck kan komma fram två gånger (pekare och klick). En runda som pågår startas inte om.
+    if (game.state.phase === 'playing') return;
+    game.start(pickSeed(search), roundSeconds);
     view.reset(game.state);
     menu.hide();
     result.hide();
     hud.show(true);
     touch?.show(true);
-    sfx.play(game.state.events);
+
+    // Första gången kan ljudet behöva en stund på sig. Kommer det igång för sent
+    // hoppar vi över startvisslan i stället för att låta den ljuda mitt i rundan.
+    const round = game.state;
+    const started = [...round.events];
+    void sfx.unlock().then(() => {
+      if (game.state === round && round.elapsed < START_SOUND_GRACE) sfx.play(started);
+    });
   };
 
   const endRound = (): void => {
@@ -65,17 +79,19 @@ function boot(): void {
       newBest,
       tasksDone: REQUIRED_TASKS.filter((task) => game.state.tasks[task]).length,
       tasksTotal: REQUIRED_TASKS.length,
+      seed: game.state.seed,
     });
   };
 
   const menu = new Menu(ui, {
-    touch: touch !== null,
+    touchHelp: touchDevice,
+    // En dator med pekskärm har både och. Då visas båda sätten att styra.
+    keyboardHelp: !touchDevice || window.matchMedia('(any-pointer: fine)').matches,
+    roundSeconds,
+    sound,
     onStart: startRound,
-    onToggleSound: (enabled) => {
-      sfx.enabled = enabled;
-    },
   });
-  const result = new ResultScreen(ui, startRound);
+  const result = new ResultScreen(ui, startRound, sound);
   menu.show(loadBest(store));
   view.reset(game.state);
 
@@ -104,12 +120,22 @@ function boot(): void {
   requestAnimationFrame(frame);
 }
 
-if (hasWebGL()) {
-  boot();
-} else {
+function showFatal(): void {
   const message = document.createElement('div');
   message.className = 'fatal';
   message.textContent =
     'Din webbläsare kan tyvärr inte visa 3D-grafik (WebGL saknas). Prova en annan webbläsare.';
-  ui.appendChild(message);
+  ui.replaceChildren(message);
+}
+
+if (hasWebGL()) {
+  try {
+    boot();
+  } catch (error) {
+    // Hellre ett begripligt meddelande än en tom sida. Felet skrivs i konsolen för felsökning.
+    console.error(error);
+    showFatal();
+  }
+} else {
+  showFatal();
 }

@@ -128,9 +128,9 @@ export function createVisionCone(
   return mesh;
 }
 
-/** Den borttappade strumpan. Bara tån sticker fram. */
+/** Den borttappade strumpan. Bara tån sticker fram. Klarröd, så att den syns mot golvet. */
 export function createSock(): THREE.Mesh {
-  const mesh = box(0.16, 0.08, 0.3, 0xffffff);
+  const mesh = box(0.16, 0.08, 0.3, 0xef4444);
   mesh.position.y = 0.04;
   return mesh;
 }

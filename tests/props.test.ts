@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { createPuddle, createVisionCone, HIDING_DECOR } from '../src/render/props';
+import { createPuddle, createSock, createVisionCone, HIDING_DECOR } from '../src/render/props';
 import { dist } from '../src/sim/geometry';
 import { COLLIDERS, HIDING_SPOTS, ROOM } from '../src/sim/layout';
 import type { Rect, Vec2 } from '../src/sim/types';
@@ -38,6 +38,16 @@ describe('gömställenas rekvisita', () => {
       expect(dist(decor.sock, spot), `strumpa ${i}`).toBeLessThanOrEqual(CONFIG.player.interactRange);
       expect(dist(decor.sock, decor.prop), `strumpa ${i} vid föremålet`).toBeLessThan(0.8);
     });
+  });
+});
+
+describe('strumptån', () => {
+  it('har en klar färg som syns mot det ljusa golvet, inte vit', () => {
+    const color = (createSock().material as THREE.MeshLambertMaterial).color;
+    const hsl = { h: 0, s: 0, l: 0 };
+    color.getHSL(hsl);
+    expect(hsl.s, 'mättnad').toBeGreaterThan(0.6);
+    expect(hsl.l, 'ljushet').toBeLessThan(0.7);
   });
 });
 

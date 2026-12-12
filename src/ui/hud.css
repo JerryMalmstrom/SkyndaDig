@@ -168,6 +168,39 @@
     white-space: normal;
     text-align: center;
   }
+
+  /*
+   * Med touchkontroller: spaken når 158 px upp från nederkanten och handlingsrutan ryms
+   * inte mellan spaken och knappen. Lyft den ovanför dem, och tipset och pratbubblan ovanför den.
+   */
+  .hud--touch .hud-prompt {
+    bottom: 172px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+  }
+
+  /* Tipset och bubblan får hela bredden att breda ut sig på, så att de inte blir höga. */
+  .hud--touch .hud-hint,
+  .hud--touch .hud-bubble {
+    left: 8px;
+    right: 8px;
+    width: fit-content;
+    margin: 0 auto;
+    transform: none;
+  }
+
+  .hud--touch .hud-hint {
+    bottom: 244px;
+  }
+
+  .hud--touch .hud-bubble {
+    bottom: 304px;
+  }
+
+  /* Utan tips kan bubblan ligga lägre och skymma mindre av rummet. */
+  .hud--touch:has(.hud-hint[hidden]) .hud-bubble {
+    bottom: 244px;
+  }
 }
 
 /* Låga skärmar (mobil på bredden): mindre checklista. */

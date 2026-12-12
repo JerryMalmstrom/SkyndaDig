@@ -19,10 +19,11 @@ const FIT_HALF_DEPTH = 5.9;
 /** Så långt bortom kamerans mål som något fortfarande ritas. Rummet ryms med god marginal. */
 const FAR_MARGIN = 30;
 
+/** Three.js kräver WebGL 2. Det äldre WebGL 1 räcker inte. */
 export function hasWebGL(): boolean {
   try {
     const canvas = document.createElement('canvas');
-    return canvas.getContext('webgl2') !== null || canvas.getContext('webgl') !== null;
+    return canvas.getContext('webgl2') !== null;
   } catch {
     return false;
   }
