@@ -227,6 +227,9 @@ src/
     result.ts        resultatskärm
     screens.css      gemensam stil för meny och resultat
     storage.ts       sparar bästa poäng
+    params.ts        läser ?seed= och ?tid= ur adressen
+    press.ts         knapptryck som fungerar även med ett andra finger
+    sound.ts         gemensam ljud av/på-knapp för meny och resultat
   audio/
     sfx.ts           ljud via Web Audio
 ```

@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-12-skynda-dig-design.md`
 
+> **Obs (efter genomförandet):** Uppgift 1–24 är genomförda. Koden har därefter rättats efter
+> kodgranskning (duschkö oberoende av bildfrekvens, mobil-layout, touch, tangentbord, `?tid=` m.m.),
+> så kodblocken nedan visar ursprungsläget och stämmer inte längre rad för rad med `src/`.
+> Specen är uppdaterad och gäller. Uppgift 25 (provspelning med en 12-åring) återstår.
+
 ---
 
 ## Läs detta först
