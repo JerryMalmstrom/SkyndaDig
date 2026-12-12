@@ -5,6 +5,8 @@ import {
   along,
   blend,
   caughtPose,
+  NUDGE_SECONDS,
+  nudged,
   pose,
   POSE_KEYS,
   RUN_RATE,
@@ -21,6 +23,7 @@ import {
   TOWEL_MIN_BODY_Y,
   WALK_RATE,
   walkPose,
+  type Nudge,
   type Pose,
 } from '../src/render/poses';
 
@@ -262,5 +265,109 @@ describe('towelSafe', () => {
     }
     // Letandet hukar djupast, och är skälet till gränsen.
     expect(activityPose('search', 0.5, 0).bodyY).toBeLessThan(TOWEL_MIN_BODY_Y);
+  });
+});
+
+describe('rycken för trycken i momenten', () => {
+  const none: Nudge = { step: null, stepSide: 1, hit: null, miss: null };
+  const mid = NUDGE_SECONDS / 2;
+  /** Aktiviteterna som spelas som moment, vid några framsteg och tider. */
+  function bases(): Array<[string, Pose]> {
+    const all: Array<[string, Pose]> = [];
+    for (const kind of ['undress', 'packTrunk', 'dryWithTowel', 'dryWithoutTowel', 'dress'] as const) {
+      for (let time = 0; time < 3; time += 0.037) {
+        all.push([kind, activityPose(kind, (time / 3) % 1, time)]);
+      }
+    }
+    return all;
+  }
+
+  it('utan tryck ändras posen inte, och den givna posen lämnas orörd', () => {
+    const base = activityPose('undress', 0.4, 1);
+    const copy = { ...base };
+    expect(nudged(base, none)).toEqual(base);
+    nudged(base, { ...none, step: mid, hit: mid, miss: NUDGE_SECONDS / 4 });
+    expect(base).toEqual(copy);
+  });
+
+  it('ett tryck rycker i bål och armar, åt det håll trycket gick', () => {
+    const base = activityPose('undress', 0.4, 1);
+    const right = nudged(base, { ...none, step: mid });
+    const left = nudged(base, { ...none, step: mid, stepSide: -1 });
+    expect(right.twist - base.twist).toBeGreaterThan(0.05);
+    expect(left.twist - base.twist).toBeLessThan(-0.05);
+    expect(Math.abs(right.shoulderL - base.shoulderL)).toBeGreaterThan(0.05);
+    expect(Math.abs(right.shoulderR - base.shoulderR)).toBeGreaterThan(0.05);
+    // Huvudet och benen är med i aktivitetens pose, inte i rycket.
+    expect(right.headYaw).toBe(base.headYaw);
+    expect(right.hipL).toBe(base.hipL);
+  });
+
+  it('en träff ger en rörelse nedåt', () => {
+    const base = activityPose('packTrunk', 0.5, 1);
+    const hit = nudged(base, { ...none, hit: mid });
+    expect(hit.bodyY).toBeLessThan(base.bodyY - 0.02);
+    expect(hit.headPitch).toBeGreaterThan(base.headPitch);
+  });
+
+  it('en miss skakar på huvudet: först åt ena hållet, sedan åt det andra', () => {
+    const base = activityPose('packTrunk', 0.5, 1);
+    const early = nudged(base, { ...none, miss: NUDGE_SECONDS * 0.25 }).headYaw - base.headYaw;
+    const late = nudged(base, { ...none, miss: NUDGE_SECONDS * 0.75 }).headYaw - base.headYaw;
+    expect(Math.abs(early)).toBeGreaterThan(0.1);
+    expect(Math.abs(late)).toBeGreaterThan(0.1);
+    expect(Math.sign(early)).toBe(-Math.sign(late));
+  });
+
+  it('rycken börjar och slutar mjukt och är borta efter 0,2 s', () => {
+    const base = activityPose('dress', 0.5, 1);
+    for (const which of ['step', 'hit', 'miss'] as const) {
+      const at = (age: number): number => difference(nudged(base, { ...none, [which]: age }), base);
+      expect(at(0), which).toBe(0);
+      expect(at(0.005), which).toBeLessThan(0.02);
+      expect(at(NUDGE_SECONDS - 0.005), which).toBeLessThan(0.02);
+      expect(at(NUDGE_SECONDS), which).toBe(0);
+      expect(at(0.25), which).toBe(0);
+      expect(at(-1), which).toBe(0);
+      // Inga hopp: en bildruta (1/60 s) ändrar posen lite.
+      for (let age = 0; age < NUDGE_SECONDS; age += 1 / 120) {
+        const a = nudged(base, { ...none, [which]: age });
+        const b = nudged(base, { ...none, [which]: age + 1 / 120 });
+        expect(difference(a, b), `${which} vid ${age.toFixed(3)}`).toBeLessThan(0.15);
+      }
+    }
+  });
+
+  it('håller ledvinklarna inom samma gränser som poserna, även när alla rycken sammanfaller', () => {
+    for (const [name, base] of bases()) {
+      for (let age = 0; age <= NUDGE_SECONDS; age += NUDGE_SECONDS / 8) {
+        for (const stepSide of [1, -1] as const) {
+          const p = nudged(base, { step: age, stepSide, hit: age, miss: age });
+          for (const key of POSE_KEYS) expect(Number.isFinite(p[key]), `${name}.${key}`).toBe(true);
+          for (const key of ['kneeL', 'kneeR', 'elbowL', 'elbowR'] as const) {
+            expect(p[key], `${name}.${key}`).toBeGreaterThanOrEqual(0);
+            expect(p[key], `${name}.${key}`).toBeLessThan(2.4);
+          }
+          expect(Math.abs(p.hipL), name).toBeLessThan(1.9);
+          expect(Math.abs(p.hipR), name).toBeLessThan(1.9);
+          expect(Math.abs(p.shoulderL), name).toBeLessThan(3.2);
+          expect(Math.abs(p.shoulderR), name).toBeLessThan(3.2);
+          expect(Math.abs(p.headYaw), name).toBeLessThan(0.8);
+          expect(Math.abs(p.headPitch), name).toBeLessThan(0.8);
+          expect(p.bodyPitch, name).toBe(0);
+          expect(p.bodyY, name).toBeGreaterThan(-0.45);
+        }
+      }
+    }
+  });
+
+  it('i handduk hålls rycken innanför handduken', () => {
+    for (const [name, base] of bases()) {
+      const safe = towelSafe(nudged(base, { step: mid, stepSide: 1, hit: mid, miss: mid }));
+      expect(safe.twist, name).toBe(0);
+      expect(Math.abs(safe.lean), name).toBeLessThanOrEqual(TOWEL_MAX_LEAN);
+      expect(safe.bodyY, name).toBeGreaterThanOrEqual(TOWEL_MIN_BODY_Y);
+      expect(Math.abs(safe.hipL), name).toBeLessThanOrEqual(TOWEL_MAX_HIP);
+    }
   });
 });

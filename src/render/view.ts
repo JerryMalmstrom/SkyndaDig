@@ -6,7 +6,7 @@ import { BAG, BENCH_NORTH, BENCH_SOUTH, DOOR, PARENT_POS, ROOM, SPOT, TRUNK } fr
 import type { Outfit } from '../sim/tasks';
 import { playerFrame, REACTION_SECONDS, type Reaction } from './activity';
 import { createCharacter, type CharacterView } from './characters';
-import { sitPose, smooth, standPose, talkPose, walkPose } from './poses';
+import { NUDGE_SECONDS, sitPose, smooth, standPose, talkPose, walkPose } from './poses';
 import {
   createArrow,
   createBag,
@@ -56,6 +56,14 @@ export class GameView {
   private readonly puddles = new THREE.Group();
   /** Reaktionen efter senaste genomsökningen, och när den började. */
   private reaction: { kind: Reaction['kind']; since: number } | null = null;
+  /** När det senaste trycket, den senaste träffen och den senaste missen i ett moment kom. */
+  private nudges: { step: number | null; hit: number | null; miss: number | null } = {
+    step: null,
+    hit: null,
+    miss: null,
+  };
+  /** Åt vilket håll rycket för det senaste trycket går. Växlar för vartannat tryck. */
+  private stepSide: 1 | -1 = 1;
   /** Tiden vid förra anropet till `sync`, eller null om inget har ritats sedan `reset`. */
   private lastTime: number | null = null;
 
@@ -138,6 +146,8 @@ export class GameView {
     this.sock.position.x = hiding.sock.x;
     this.sock.position.z = hiding.sock.z;
     this.reaction = null;
+    this.nudges = { step: null, hit: null, miss: null };
+    this.stepSide = 1;
     // Draperierna ställs direkt i rundans läge: de ska inte glida dit i första bildrutan.
     state.showers.booths.forEach((booth, i) => {
       this.room.booths[i].curtain.scale.z = booth.occupant !== 'none' ? 1 : CURTAIN_OPEN;
@@ -159,15 +169,34 @@ export class GameView {
       for (const event of state.events) {
         if (event.type === 'searchedEmpty') this.reaction = { kind: 'shrug', since: time };
         if (event.type === 'sockFound') this.reaction = { kind: 'holdUp', since: time };
+        // Trycken i momenten ger korta ryck, på samma sätt.
+        if (event.type === 'miniStep') {
+          this.nudges.step = time;
+          this.stepSide = this.stepSide === 1 ? -1 : 1;
+        }
+        if (event.type === 'miniHit') this.nudges.hit = time;
+        if (event.type === 'miniMiss') this.nudges.miss = time;
       }
     }
+    const age = (since: number | null): number | null => {
+      if (since === null) return null;
+      const passed = time - since;
+      // Går tiden bakåt eller är rycket över finns inget att visa.
+      return passed >= 0 && passed < NUDGE_SECONDS ? passed : null;
+    };
+    const nudge = {
+      step: age(this.nudges.step),
+      stepSide: this.stepSide,
+      hit: age(this.nudges.hit),
+      miss: age(this.nudges.miss),
+    };
     if (this.reaction && time - this.reaction.since >= REACTION_SECONDS) this.reaction = null;
     const reaction: Reaction | null = this.reaction
       ? { kind: this.reaction.kind, age: time - this.reaction.since }
       : null;
 
     const p = state.player;
-    const frame = playerFrame(state, time, this.player.palette, reaction);
+    const frame = playerFrame(state, time, this.player.palette, reaction, nudge);
     this.player.group.visible = frame.visible;
     this.player.group.position.set(p.pos.x, 0, p.pos.z);
     this.player.group.rotation.y = p.facing;

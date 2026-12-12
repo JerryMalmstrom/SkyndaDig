@@ -10,6 +10,7 @@ import {
   TOWEL,
   type Palette,
 } from '../src/render/outfits';
+import { NUDGE_SECONDS, POSE_KEYS, type Nudge, type Pose } from '../src/render/poses';
 import { Game, type GameState } from '../src/sim/game';
 import { outfitOf, type TaskId } from '../src/sim/tasks';
 import { playRound } from './bot-player';
@@ -287,5 +288,77 @@ describe('playerFrame', () => {
       );
     }
     expect(slipsInTowel).toBeGreaterThan(100);
+  });
+});
+
+describe('rycken för trycken', () => {
+  const NONE: Nudge = { step: null, stepSide: 1, hit: null, miss: null };
+  const MID = NUDGE_SECONDS / 2;
+  const differs = (a: Pose, b: Pose): boolean => POSE_KEYS.some((key) => Math.abs(a[key] - b[key]) > 0.03);
+
+  it('ett tryck ger en annan pose än utan, och skillnaden är borta efter 0,25 s', () => {
+    const state = newState();
+    doing(state, 'task:undress:-', 0.4);
+    const plain = playerFrame(state, 1, PALETTE);
+    const stepped = playerFrame(state, 1, PALETTE, null, { ...NONE, step: MID });
+    expect(differs(stepped.pose, plain.pose)).toBe(true);
+    expect(playerFrame(state, 1, PALETTE, null, { ...NONE, step: 0.25 }).pose).toEqual(plain.pose);
+    // Rycket är ett tillägg: aktiviteten, klädseln och det figuren bär är desamma.
+    expect(stepped.activity).toEqual(plain.activity);
+    expect(stepped.look).toEqual(plain.look);
+    expect(stepped.carry).toEqual(plain.carry);
+  });
+
+  it('en träff i pricka ger en nedåtrörelse', () => {
+    const state = newState(['undress']);
+    doing(state, 'task:packTrunk:-', 0.5);
+    const plain = playerFrame(state, 1, PALETTE);
+    const hit = playerFrame(state, 1, PALETTE, null, { ...NONE, hit: MID });
+    expect(hit.pose.bodyY).toBeLessThan(plain.pose.bodyY - 0.02);
+  });
+
+  it('nedåtrörelsen hör till pricka: en klar rad i klä på sig ger bara rycket för trycket', () => {
+    const state = newState(['undress', 'packTrunk', 'towel', 'shower', 'dry']);
+    doing(state, 'task:dress:-', 0.5);
+    const hit = playerFrame(state, 1, PALETTE, null, { ...NONE, hit: MID });
+    expect(hit.pose).toEqual(playerFrame(state, 1, PALETTE).pose);
+    const both = playerFrame(state, 1, PALETTE, null, { ...NONE, step: MID, hit: MID });
+    expect(both.pose).toEqual(playerFrame(state, 1, PALETTE, null, { ...NONE, step: MID }).pose);
+  });
+
+  it('en miss ger en huvudskakning som klingar av', () => {
+    const state = newState(['undress', 'packTrunk', 'towel', 'shower', 'dry']);
+    doing(state, 'task:dress:-', 0.5);
+    const plain = playerFrame(state, 1, PALETTE);
+    const yaw = (age: number): number =>
+      playerFrame(state, 1, PALETTE, null, { ...NONE, miss: age }).pose.headYaw - plain.pose.headYaw;
+    expect(Math.abs(yaw(NUDGE_SECONDS / 4))).toBeGreaterThan(0.1);
+    expect(Math.abs(yaw(NUDGE_SECONDS * 0.95))).toBeLessThan(0.03);
+    expect(yaw(0.25)).toBe(0);
+  });
+
+  it('rycken visas bara ovanpå en aktivitet: inte när spelaren står, går, halkar eller är påkommen', () => {
+    const all: Nudge = { step: MID, stepSide: 1, hit: MID, miss: NUDGE_SECONDS / 4 };
+    const state = newState();
+    expect(playerFrame(state, 1, PALETTE, null, all).pose).toEqual(playerFrame(state, 1, PALETTE).pose);
+    state.player.moving = true;
+    expect(playerFrame(state, 1, PALETTE, null, all).pose).toEqual(playerFrame(state, 1, PALETTE).pose);
+    state.player.moving = false;
+    doing(state, 'task:undress:-', 0.4);
+    for (const kind of ['slip', 'talk'] as const) {
+      state.player.stunKind = kind;
+      state.player.stunLeft = 0.7;
+      expect(playerFrame(state, 1, PALETTE, null, all).pose, kind).toEqual(playerFrame(state, 1, PALETTE).pose);
+    }
+  });
+
+  it('i duschen visas inget: spelaren ritas inte, och posen är densamma med och utan ryck', () => {
+    const state = newState(['undress', 'packTrunk']);
+    doing(state, 'task:shower:1', 0.5);
+    state.player.inBooth = 1;
+    const all: Nudge = { step: MID, stepSide: 1, hit: MID, miss: NUDGE_SECONDS / 4 };
+    const frame = playerFrame(state, 1, PALETTE, null, all);
+    expect(frame.visible).toBe(false);
+    expect(frame.pose).toEqual(playerFrame(state, 1, PALETTE).pose);
   });
 });

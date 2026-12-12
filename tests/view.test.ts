@@ -684,6 +684,119 @@ describe('GameView', () => {
     });
   });
 
+  describe('rycken för trycken i momenten', () => {
+    /** Alla ledvinklar och lägen i spelarens figur, som en rad tal. */
+    function joints(scene: THREE.Scene): number[] {
+      const values: number[] = [];
+      playerFigure(scene).traverse((object) => {
+        if (object === playerFigure(scene)) return;
+        values.push(object.rotation.x, object.rotation.y, object.rotation.z, object.position.y);
+      });
+      return values;
+    }
+    const distance = (a: number[], b: number[]): number =>
+      Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+
+    /** Två likadana vyer mitt i ett moment: den ena får händelsen, den andra inte. */
+    function pair(key: string, done: readonly (keyof TaskState)[] = []) {
+      const make = () => {
+        const s = setup();
+        for (const task of done) s.state.tasks[task] = true;
+        s.state.action = { key, label: '', progress: 0.5, duration: 1, mini: null };
+        s.view.sync(s.state, 1);
+        return s;
+      };
+      return { plain: make(), nudged: make() };
+    }
+
+    it.each([
+      ['miniStep', 'task:undress:-', []],
+      ['miniHit', 'task:packTrunk:-', ['undress']],
+      ['miniMiss', 'task:packTrunk:-', ['undress']],
+    ] as const)('%s rör figuren en kort stund, sedan är den som utan', (type, key, done) => {
+      const { plain, nudged } = pair(key, done);
+      nudged.state.events = [{ type }];
+      nudged.view.sync(nudged.state, 1.5);
+      plain.view.sync(plain.state, 1.5);
+      // I samma bildruta som trycket har rycket inte hunnit börja.
+      expect(distance(joints(nudged.scene), joints(plain.scene))).toBe(0);
+      nudged.state.events = [];
+      nudged.view.sync(nudged.state, 1.56);
+      plain.view.sync(plain.state, 1.56);
+      expect(distance(joints(nudged.scene), joints(plain.scene))).toBeGreaterThan(0.03);
+      nudged.view.sync(nudged.state, 1.75);
+      plain.view.sync(plain.state, 1.75);
+      expect(distance(joints(nudged.scene), joints(plain.scene))).toBe(0);
+    });
+
+    it('vartannat tryck rycker åt andra hållet', () => {
+      const { plain, nudged } = pair('task:undress:-');
+      const twist = (): number => {
+        const a = joints(nudged.scene);
+        const b = joints(plain.scene);
+        // Störst skillnad med tecken: bålens vridning är den som byter håll.
+        let best = 0;
+        a.forEach((value, i) => {
+          if (Math.abs(value - b[i]) > Math.abs(best)) best = value - b[i];
+        });
+        return best;
+      };
+      const step = (at: number): number => {
+        nudged.state.events = [{ type: 'miniStep' }];
+        nudged.view.sync(nudged.state, at);
+        nudged.state.events = [];
+        nudged.view.sync(nudged.state, at + 0.1);
+        plain.view.sync(plain.state, at + 0.1);
+        return twist();
+      };
+      const first = step(2);
+      const second = step(2.5);
+      expect(Math.abs(first)).toBeGreaterThan(0.03);
+      expect(Math.sign(second)).toBe(-Math.sign(first));
+    });
+
+    it('en gammal händelse väcker inte rycket igen när rundan är slut', () => {
+      const { plain, nudged } = pair('task:undress:-');
+      // Simuleringen står still efter rundans slut, så händelsen ligger kvar i varje bildruta.
+      nudged.state.events = [{ type: 'miniStep' }];
+      nudged.view.sync(nudged.state, 2);
+      nudged.state.phase = 'won';
+      plain.state.phase = 'won';
+      for (let time = 2.3; time < 4; time += 0.05) {
+        nudged.view.sync(nudged.state, time);
+        plain.view.sync(plain.state, time);
+        expect(distance(joints(nudged.scene), joints(plain.scene)), time.toFixed(2)).toBe(0);
+      }
+    });
+
+    it('en ny runda börjar utan ryck från den förra', () => {
+      const { plain, nudged } = pair('task:undress:-');
+      nudged.state.events = [{ type: 'miniStep' }];
+      nudged.view.sync(nudged.state, 2);
+      nudged.state.events = [];
+      nudged.view.reset(nudged.state);
+      plain.view.reset(plain.state);
+      nudged.view.sync(nudged.state, 2.1);
+      plain.view.sync(plain.state, 2.1);
+      expect(distance(joints(nudged.scene), joints(plain.scene))).toBe(0);
+    });
+
+    it('i duschen ritas spelaren inte, med eller utan ryck', () => {
+      const { scene, view, state } = setup();
+      state.tasks.undress = true;
+      state.tasks.packTrunk = true;
+      state.player.inBooth = 1;
+      state.action = { key: 'task:shower:1', label: '', progress: 0.5, duration: 1, mini: null };
+      for (const type of ['miniStep', 'miniHit', 'miniMiss'] as const) {
+        state.events = [{ type }];
+        view.sync(state, 1);
+        state.events = [];
+        view.sync(state, 1.1);
+        expect(drawnMeshes(playerFigure(scene)), type).toHaveLength(0);
+      }
+    });
+  });
+
   it('hela scenen håller sig under 60 000 trianglar', () => {
     const { scene, view, state } = setup();
     view.sync(state, 1);

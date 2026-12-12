@@ -15,11 +15,13 @@ import {
 import {
   activityPose,
   caughtPose,
+  nudged,
   slipAmount,
   slipPose,
   standPose,
   walkPose,
   type ActivityKind,
+  type Nudge,
   type Pose,
 } from './poses';
 
@@ -84,12 +86,14 @@ export interface PlayerFrame {
  * Spelarens utseende i den här bildrutan.
  * @param time Sekunder, driver de upprepade rörelserna.
  * @param reaction En pågående reaktion efter en genomsökning, eller null.
+ * @param nudge Rycken efter de senaste trycken i ett moment, eller null.
  */
 export function playerFrame(
   state: GameState,
   time: number,
   palette: Palette,
   reaction: Reaction | null = null,
+  nudge: Nudge | null = null,
 ): PlayerFrame {
   const p = state.player;
   const playing = state.phase === 'playing';
@@ -109,6 +113,13 @@ export function playerFrame(
     pose = caughtPose(time);
   } else if (activity.kind !== 'none') {
     pose = activityPose(activity.kind, activity.progress, time);
+    // Rycken för trycken läggs ovanpå aktivitetens pose. Den som går, halkar eller är påkommen
+    // visar inga, och i duschen finns ingen aktivitet att lägga dem på.
+    // Nedåtrörelsen hör till pricka: i klä på sig ger en klar rad också en träff, men där
+    // räcker rycket för trycket.
+    if (nudge) {
+      pose = nudged(pose, activity.kind === 'packTrunk' ? nudge : { ...nudge, hit: null });
+    }
   } else if (playing && p.moving) {
     // Efter rundans slut står simuleringen still. Då ska ingen springa på stället.
     pose = walkPose(time, p.running);

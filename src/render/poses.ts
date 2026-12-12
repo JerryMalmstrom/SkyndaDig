@@ -412,6 +412,78 @@ export function activityPose(kind: ActivityKind, progress: number, time: number)
   }
 }
 
+/** Så länge varar rycket efter ett tryck i ett moment (sekunder). */
+export const NUDGE_SECONDS = 0.2;
+
+/**
+ * Rycken efter trycken i ett moment. Åldrarna är sekunder sedan händelsen, eller null om
+ * den inte har hänt.
+ */
+export interface Nudge {
+  /** Ett tryck som räknades (`miniStep`). */
+  step: number | null;
+  /** Åt vilket håll rycket för trycket går. Växlar för vartannat tryck. */
+  stepSide: 1 | -1;
+  /** En träff (`miniHit`). */
+  hit: number | null;
+  /** En miss eller fel pil (`miniMiss`). */
+  miss: number | null;
+}
+
+/** Hur långt in i rycket figuren är, 0–1, eller null om inget ryck pågår. */
+function nudgePhase(age: number | null): number | null {
+  if (age === null || !(age > 0) || age >= NUDGE_SECONDS) return null;
+  return age / NUDGE_SECONDS;
+}
+
+/** En puckel: 0 i början och slutet, 1 i mitten, mjukt in och ut. */
+function bump(phase: number): number {
+  return Math.sin(phase * Math.PI) ** 2;
+}
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+/**
+ * Lägger rycken för trycken ovanpå en pose och ger en ny pose. Tilläggen är små och hålls
+ * inom ledernas gränser. Som alla poser går resultatet genom `towelSafe` när figuren bär
+ * handduk (se `characters.ts`).
+ */
+export function nudged(p: Pose, nudge: Nudge): Pose {
+  const result = { ...p };
+  const step = nudgePhase(nudge.step);
+  if (step !== null) {
+    // Ett ryck i bål och armar: bålen vrids och armarna drar åt var sitt håll.
+    const amount = bump(step);
+    result.twist += 0.14 * amount * nudge.stepSide;
+    result.shoulderL += 0.2 * amount * nudge.stepSide;
+    result.shoulderR -= 0.2 * amount * nudge.stepSide;
+    result.elbowL += 0.15 * amount;
+    result.elbowR += 0.15 * amount;
+  }
+  const hit = nudgePhase(nudge.hit);
+  if (hit !== null) {
+    // En träff: en knyck nedåt, som att trycka ned något i trunken.
+    const amount = bump(hit);
+    result.bodyY -= 0.05 * amount;
+    result.lean += 0.12 * amount;
+    result.headPitch += 0.12 * amount;
+  }
+  const miss = nudgePhase(nudge.miss);
+  if (miss !== null) {
+    // En miss: skakar på huvudet, åt ena hållet och sedan åt det andra.
+    result.headYaw += 0.4 * Math.sin(miss * Math.PI) * Math.sin(miss * Math.PI * 2);
+  }
+  if (step === null && hit === null && miss === null) return result;
+  result.shoulderL = clamp(result.shoulderL, -3.1, 3.1);
+  result.shoulderR = clamp(result.shoulderR, -3.1, 3.1);
+  result.elbowL = clamp(result.elbowL, 0, 2.3);
+  result.elbowR = clamp(result.elbowR, 0, 2.3);
+  result.headYaw = clamp(result.headYaw, -0.75, 0.75);
+  result.headPitch = clamp(result.headPitch, -0.75, 0.75);
+  result.bodyY = Math.max(-0.44, result.bodyY);
+  return result;
+}
+
 /** Största höftvinkel och lutning som ryms innanför handduken. */
 export const TOWEL_MAX_HIP = 0.2;
 export const TOWEL_MAX_LEAN = 0.1;
