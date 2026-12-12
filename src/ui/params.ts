@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import type { GraphicsMode } from '../render/diagnostics';
 
 /** Kortaste och längsta runda som går att be om med ?tid= i adressen. */
 export const MIN_ROUND_SECONDS = 10;
@@ -30,4 +31,13 @@ export function parseRoundSeconds(search: string, fallback: number = CONFIG.roun
   const raw = new URLSearchParams(search).get('tid');
   if (raw === null || !/^[+-]?\d+$/.test(raw.trim())) return fallback;
   return Math.min(MAX_ROUND_SECONDS, Math.max(MIN_ROUND_SECONDS, Number(raw.trim())));
+}
+
+/**
+ * Grafikläget ur adressen. `?grafik=enkel` stänger av skuggor och kantutjämning, för
+ * datorer där den vanliga 3D-bilden inte går att rita eller går för långsamt.
+ */
+export function parseGraphics(search: string): GraphicsMode {
+  const raw = new URLSearchParams(search).get('grafik');
+  return raw?.trim().toLowerCase() === 'enkel' ? 'enkel' : 'full';
 }

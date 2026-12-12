@@ -2,6 +2,7 @@ import { Sfx } from './audio/sfx';
 import { combineInputs } from './input/input';
 import { Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
+import { blankNotice, type Notice } from './render/diagnostics';
 import { createScene, hasWebGL } from './render/scene';
 import { GameView } from './render/view';
 import { findAction, Game } from './sim/game';
@@ -10,7 +11,7 @@ import { REQUIRED_TASKS } from './sim/tasks';
 import './ui/base.css';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
-import { parseRoundSeconds, pickSeed } from './ui/params';
+import { parseGraphics, parseRoundSeconds, pickSeed } from './ui/params';
 import { ResultScreen } from './ui/result';
 import { SoundSwitch } from './ui/sound';
 import { loadBest, safeLocalStorage, saveBest } from './ui/storage';
@@ -25,17 +26,23 @@ declare global {
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
 
+/** Efter så här många bilder kontrolleras att 3D-vyn faktiskt visar något. */
+const BLANK_CHECK_FRAME = 30;
+
 /** Så länge efter starten får startvisslan låta, om ljudet är segt att komma igång (s). */
 const START_SOUND_GRACE = 1;
 
 function boot(): void {
-  const context = createScene(canvas);
-  const game = new Game();
-  window.__game = game;
-
-  // Adressen kan ange frö (?seed=123) och rundans längd i sekunder (?tid=60).
+  // Adressen kan ange frö (?seed=123), rundans längd i sekunder (?tid=60) och enkel
+  // grafik (?grafik=enkel).
   const search = window.location.search;
   const roundSeconds = parseRoundSeconds(search);
+  const graphics = parseGraphics(search);
+
+  const context = createScene(canvas, graphics);
+  console.info(`[Skynda dig] ${context.describe()}`);
+  const game = new Game();
+  window.__game = game;
 
   const view = new GameView(context.scene);
   const keyboard = new Keyboard(window);
@@ -96,6 +103,7 @@ function boot(): void {
   menu.show(loadBest(store));
   view.reset(game.state);
 
+  let frames = 0;
   let last = performance.now();
   const frame = (now: number): void => {
     // Webbläsaren pausar bildrutorna när fliken är dold. Game.update begränsar
@@ -115,10 +123,34 @@ function boot(): void {
     }
 
     view.sync(game.state, seconds);
-    context.render();
+    frames++;
+    if (frames === BLANK_CHECK_FRAME && context.looksBlank()) {
+      // WebGL startade utan fel men ingenting syns. Säg det, i stället för att visa en tom ruta.
+      console.warn(`[Skynda dig] 3D-vyn är tom. ${context.describe()}`);
+      showNotice(blankNotice(graphics, search));
+    } else {
+      context.render();
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/** En rad överst på skärmen, ovanpå allt annat, med en länk om det finns något att prova. */
+function showNotice(notice: Notice): void {
+  const box = document.createElement('div');
+  box.className = 'notice';
+  box.setAttribute('role', 'alert');
+  const text = document.createElement('span');
+  text.textContent = notice.text;
+  box.append(text);
+  if (notice.link) {
+    const link = document.createElement('a');
+    link.href = notice.link.href;
+    link.textContent = notice.link.label;
+    box.append(link);
+  }
+  ui.append(box);
 }
 
 function showFatal(): void {

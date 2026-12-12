@@ -23,6 +23,16 @@ export interface RoomView {
 
 const WALL_HEIGHT = 2.6;
 const WALL_THICKNESS = 0.2;
+
+/** Rummets yttermått med väggar: det som kameran ska få med i bild. */
+export const ROOM_BOUNDS = {
+  minX: ROOM.minX - WALL_THICKNESS,
+  maxX: ROOM.maxX + WALL_THICKNESS,
+  minY: 0,
+  maxY: WALL_HEIGHT,
+  minZ: ROOM.minZ - WALL_THICKNESS,
+  maxZ: ROOM.maxZ + WALL_THICKNESS,
+} as const;
 const DOOR_HALF_WIDTH = 0.7;
 
 const COLORS = {

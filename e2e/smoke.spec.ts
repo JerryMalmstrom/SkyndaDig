@@ -183,6 +183,70 @@ test.describe('när 3D-grafiken inte går att starta', () => {
   });
 });
 
+test.describe('när 3D-bilden startar men förblir tom', () => {
+  const NOTICE = '.notice';
+
+  /** Väntar tills spelet har hunnit kontrollera bilden (den görs efter 30 bilder). */
+  const afterCheck = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let left = 45;
+          const tick = (): void => {
+            if (--left <= 0) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+
+  /** Gör att ingenting ritas, som på en dator där grafikkortet inte fungerar med spelet. */
+  const drawNothing = (page: Page) =>
+    page.addInitScript(() => {
+      const gl = WebGL2RenderingContext.prototype;
+      gl.drawElements = () => {};
+      gl.drawArrays = () => {};
+      gl.drawElementsInstanced = () => {};
+      gl.drawArraysInstanced = () => {};
+      gl.drawRangeElements = () => {};
+    });
+
+  test('en fungerande 3D-bild ger inget besked', async ({ page }) => {
+    await page.goto('/?seed=1');
+    await afterCheck(page);
+    await expect(page.locator(NOTICE)).toHaveCount(0);
+  });
+
+  test('enkel grafik fungerar och ger inget besked', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto('/?seed=1&grafik=enkel');
+    await afterCheck(page);
+    await expect(page.locator(NOTICE)).toHaveCount(0);
+    await playButton(page).click();
+    expect(await phase(page)).toBe('playing');
+    expect(errors).toEqual([]);
+  });
+
+  test('en tom bild ger ett besked med länk till enkel grafik', async ({ page }) => {
+    await drawNothing(page);
+    await page.goto('/?seed=1&tid=60');
+    await expect(page.locator(NOTICE)).toContainText('ser tom ut');
+    const link = page.getByRole('link', { name: 'Prova enkel grafik' });
+    await expect(link).toHaveAttribute('href', '?seed=1&tid=60&grafik=enkel');
+    // Beskedet ligger ovanpå menyn, så att det går att läsa och klicka på.
+    await link.click();
+    await expect(page).toHaveURL(/grafik=enkel/);
+  });
+
+  test('är bilden tom även med enkel grafik föreslås en annan webbläsare', async ({ page }) => {
+    await drawNothing(page);
+    await page.goto('/?grafik=enkel');
+    await expect(page.locator(NOTICE)).toContainText('annan webbläsare');
+    await expect(page.getByRole('link', { name: 'Prova enkel grafik' })).toHaveCount(0);
+  });
+});
+
 test.describe('stående mobil med pekskärm', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

@@ -29,6 +29,7 @@ På en dator med pekskärm fungerar båda sätten samtidigt.
 |---|---|
 | `?seed=123` | Spelar en bestämd runda. Samma frö ger samma hinder. Rundans frö står längst ned på resultatskärmen ("Runda nr 123"), så att en runda går att spela om. |
 | `?tid=60` | Rundans längd i hela sekunder (10–600) i stället för 90. Till för provspelning, balansering och snabba tester. Ogiltiga värden ger den vanliga längden. |
+| `?grafik=enkel` | Enkel grafik utan skuggor och kantutjämning. För datorer där 3D-bilden är tom eller går långsamt. Om spelet märker att 3D-bilden är tom visar det själv en länk hit. |
 
 Parametrarna går att kombinera: `?seed=123&tid=60`.
 

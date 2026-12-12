@@ -211,6 +211,7 @@ src/
       puddles.ts     halt golv
   render/            Three.js, läser bara simuleringen
     scene.ts         renderare, kamera, ljus
+    diagnostics.ts   upptäcker en tom 3D-bild och föreslår enkel grafik
     room.ts          golv, väggar, bänkar, duschbås, dörr
     characters.ts    figurer och deras fyra utseenden
     props.ts         trunk, väska, pölar, strumpa, pil, gömställenas föremål
@@ -227,7 +228,7 @@ src/
     result.ts        resultatskärm
     screens.css      gemensam stil för meny och resultat
     storage.ts       sparar bästa poäng
-    params.ts        läser ?seed= och ?tid= ur adressen
+    params.ts        läser ?seed=, ?tid= och ?grafik= ur adressen
     press.ts         knapptryck som fungerar även med ett andra finger
     sound.ts         gemensam ljud av/på-knapp för meny och resultat
   audio/
@@ -249,6 +250,8 @@ src/
 **Felhantering**
 
 - Saknas WebGL visas ett tydligt meddelande på svenska i stället för en tom sida.
+- Startar WebGL men 3D-bilden ändå förblir tom (det händer på en del grafikkort) visar spelet
+  ett besked med länk till enkel grafik (`?grafik=enkel`: inga skuggor, ingen kantutjämning).
 - Fungerar inte `localStorage` (privat läge) spelas spelet som vanligt utan sparat rekord.
 - Spelloopen begränsar `dt` till högst 0,1 sekund så att en flik som legat i bakgrunden inte
   hoppar fram tiden. Webbläsaren pausar dessutom bildrutorna när fliken är dold.

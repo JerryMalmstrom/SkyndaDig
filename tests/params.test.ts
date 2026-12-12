@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { parseRoundSeconds, parseSeed, pickSeed } from '../src/ui/params';
+import { parseGraphics, parseRoundSeconds, parseSeed, pickSeed } from '../src/ui/params';
 
 describe('parseSeed', () => {
   it('läser fröet ur adressen', () => {
@@ -67,5 +67,20 @@ describe('parseRoundSeconds', () => {
       expect(parseRoundSeconds(search), search).toBe(CONFIG.roundSeconds);
     }
     expect(parseRoundSeconds('?tid=banan', 45)).toBe(45);
+  });
+});
+
+describe('parseGraphics', () => {
+  it('ger vanlig grafik som standard', () => {
+    expect(parseGraphics('')).toBe('full');
+    expect(parseGraphics('?seed=3')).toBe('full');
+    expect(parseGraphics('?grafik=')).toBe('full');
+    expect(parseGraphics('?grafik=banan')).toBe('full');
+  });
+
+  it('ger enkel grafik med ?grafik=enkel, oavsett skiftläge', () => {
+    expect(parseGraphics('?grafik=enkel')).toBe('enkel');
+    expect(parseGraphics('?seed=3&grafik=Enkel')).toBe('enkel');
+    expect(parseGraphics('?grafik=%20enkel%20')).toBe('enkel');
   });
 });
