@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createCharacter, EMPTY_HANDS, SKIN } from '../src/render/characters';
-import { dressLook, lookFor, undressLook, type Palette } from '../src/render/outfits';
+import {
+  dressLook,
+  lookFor,
+  TOWEL,
+  undressLook,
+  type Palette,
+} from '../src/render/outfits';
 import {
   ACTIVITY_KINDS,
   activityPose,
@@ -15,8 +21,9 @@ import {
   type Pose,
 } from '../src/render/poses';
 import { buildRig } from '../src/render/rig';
+import { ball, part } from '../src/render/shapes';
 import type { Outfit } from '../src/sim/tasks';
-import { coreParts, isDrawn, isSkinColored, nakedParts, named } from './clothing';
+import { coreParts, isDrawn, isSkinColored, looksLikeSkin, nakedParts, named } from './clothing';
 
 const OUTFITS: readonly Outfit[] = ['gear', 'baseLayer', 'towel', 'clothes'];
 const PALETTE: Palette = { jersey: 0x2563eb, hoodie: 0xf59e0b, skin: SKIN };
@@ -181,6 +188,7 @@ describe('figuren visas aldrig naken', () => {
     it('när låren sticker ut ur handduken', () => {
       // Riggen direkt, utan figurens skydd som håller posen innanför handduken.
       const rig = buildRig(0x92400e, 0x2563eb);
+      rig.root.userData.palette = PALETTE;
       const look = lookFor('towel', PALETTE);
       for (const [id, meshes] of Object.entries(rig.parts)) {
         for (const mesh of meshes) mesh.material.color.setHex(look.colors[id as keyof typeof look.colors]);
@@ -199,11 +207,168 @@ describe('figuren visas aldrig naken', () => {
       expect(nakedParts(character.group)).not.toEqual([]);
     });
 
+    it('när figuren inte är märkt med sin palett', () => {
+      const rig = buildRig(0x92400e, 0x2563eb);
+      expect(() => nakedParts(rig.root)).toThrow('saknar palett');
+    });
+
+    // Handduken själv: det räcker inte att objektet finns och är tänt.
+    describe('när handduken inte duger som handduk', () => {
+      const towelOf = (character: ReturnType<typeof newCharacter>) => {
+        character.setOutfit('towel');
+        expect(nakedParts(character.group)).toEqual([]);
+        return named(character.group, 'handduk')[0];
+      };
+
+      it.each([
+        ['hudfärgad', SKIN],
+        ['ljusbrun, nära hud', 0xd9a87c],
+        ['i en annan färg än handdukens', 0x2563eb],
+      ])('för att den är %s', (_, color) => {
+        const character = newCharacter();
+        towelOf(character).material.color.setHex(color);
+        expect(nakedParts(character.group)).not.toEqual([]);
+      });
+
+      it('för att den är helt genomskinlig', () => {
+        const character = newCharacter();
+        const towel = towelOf(character);
+        towel.material.transparent = true;
+        towel.material.opacity = 0;
+        expect(nakedParts(character.group)).toContain('handduken är genomskinlig');
+      });
+
+      it('för att den är halvt genomskinlig', () => {
+        const character = newCharacter();
+        const towel = towelOf(character);
+        towel.material.transparent = true;
+        towel.material.opacity = 0.5;
+        expect(nakedParts(character.group)).toContain('handduken är genomskinlig');
+      });
+
+      it('för att materialet är märkt som genomskinligt', () => {
+        const character = newCharacter();
+        towelOf(character).material.transparent = true;
+        expect(nakedParts(character.group)).toContain('handduken är genomskinlig');
+      });
+
+      it('för att opaciteten är sänkt', () => {
+        const character = newCharacter();
+        towelOf(character).material.opacity = 0.2;
+        expect(nakedParts(character.group)).toContain('handduken är genomskinlig');
+      });
+
+      it('för att materialet är släckt', () => {
+        const character = newCharacter();
+        towelOf(character).material.visible = false;
+        expect(nakedParts(character.group)).toContain('handduken ritas inte');
+      });
+    });
+
+    // Tillåtlistor: det som inte uttryckligen får vara hud eller kärnfärg är ett fel.
+    it('när en extra hudfärgad del sitter på bålen', () => {
+      for (const outfit of OUTFITS) {
+        const character = newCharacter();
+        character.setOutfit(outfit);
+        const belly = part(ball(0.1), SKIN, 'mage');
+        named(character.group, 'bål')[0].parent!.add(belly);
+        expect(nakedParts(character.group), outfit).toContain('mage är hudfärgad');
+        // En släckt del ritas inte och är inget fel.
+        belly.visible = false;
+        expect(nakedParts(character.group), outfit).toEqual([]);
+      }
+    });
+
+    it('när en extra hudfärgad del lånar ett tillåtet namn', () => {
+      const character = newCharacter();
+      character.setOutfit('towel');
+      named(character.group, 'bål')[0].parent!.add(part(ball(0.1), SKIN, 'hand'));
+      expect(nakedParts(character.group)).toContain('figuren har 3 delar som heter hand, högst 2 får vara hud');
+    });
+
+    it('när ett plagg som inte får vara hud är hudfärgat', () => {
+      const character = newCharacter();
+      paint(character, 'axelskydd', SKIN);
+      expect(nakedParts(character.group)).toContain('axelskydd är hudfärgad');
+    });
+
+    it.each(['bål', 'höfter', 'lår'])('när %s har en färg som inget plagg har', (name) => {
+      const character = newCharacter();
+      character.setOutfit('clothes');
+      paint(character, name, 0xec4899);
+      expect(nakedParts(character.group)).toContain(`${name} har en färg som inget plagg har`);
+    });
+
+    it.each(OUTFITS)('när kärnan är ljusbrun, nära hud, i klädläget %s', (outfit) => {
+      const character = newCharacter();
+      character.setOutfit(outfit);
+      for (const name of ['bål', 'höfter', 'lår']) paint(character, name, 0xd9a87c);
+      const problems = nakedParts(character.group);
+      for (const name of ['bål', 'höfter', 'lår']) expect(problems).toContain(`${name} är hudfärgad`);
+    });
+
+    it('när kärnan har en annan figurs tröjfärg', () => {
+      const character = newCharacter();
+      character.setOutfit('clothes');
+      paint(character, 'bål', 0x16a34a);
+      expect(nakedParts(character.group)).toContain('bål har en färg som inget plagg har');
+    });
+
     it('när en del av kärnan har tappat sin märkning', () => {
       const character = newCharacter();
       named(character.group, 'bål')[0].userData.zone = 'other';
       expect(() => nakedParts(character.group)).toThrow('inte märkt som kärna');
     });
+  });
+});
+
+// Vad som räknas som hud: nära hudfärgen i nyans och ljushet, inte bara samma färg.
+describe('hudtestet', () => {
+  const skins = [SKIN];
+
+  it.each([
+    ['hudfärgen själv', SKIN],
+    ['ljusbrunt', 0xd9a87c],
+    ['lite ljusare hud', 0xf7d7b5],
+    ['lite mörkare hud', 0xe0b088],
+    ['rosa hud', 0xf2bfa8],
+  ])('%s räknas som hud', (_, color) => {
+    expect(looksLikeSkin(color, skins)).toBe(true);
+  });
+
+  it.each([
+    ['handduksvitt', TOWEL],
+    ['underställets grå', 0x4b5563],
+    ['hockeybyxornas mörka', 0x1f2937],
+    ['jeansblått', 0x1e3a8a],
+    ['spelarens gula huvtröja', 0xf59e0b],
+    ['blå matchtröja', 0x2563eb],
+    ['grön matchtröja', 0x16a34a],
+    ['lila matchtröja', 0x7c3aed],
+    ['turkos huvtröja', 0x0891b2],
+    ['blont hår', 0xfcd34d],
+    ['brunt hår', 0x92400e],
+    ['klubbskaftets gula', 0xfbbf24],
+    ['strumpans röda', 0xef4444],
+  ])('%s räknas inte som hud', (_, color) => {
+    expect(looksLikeSkin(color, skins)).toBe(false);
+  });
+
+  it('jämför med figurens egen hudfärg, inte bara kodens', () => {
+    expect(looksLikeSkin(0x8d5524, [SKIN])).toBe(false);
+    expect(looksLikeSkin(0x8d5524, [SKIN, 0x8d5524])).toBe(true);
+    expect(looksLikeSkin(0x9c6332, [SKIN, 0x8d5524])).toBe(true);
+  });
+
+  it('en figur med annan hudfärg granskas mot sin egen hud', () => {
+    const character = createCharacter({ jersey: 0x2563eb, hair: 0x111827, skin: 0x8d5524 });
+    for (const outfit of OUTFITS) {
+      character.setOutfit(outfit);
+      expect(nakedParts(character.group), outfit).toEqual([]);
+    }
+    character.setOutfit('baseLayer');
+    for (const mesh of named(character.group, 'bål')) mesh.material.color.setHex(0x9c6332);
+    expect(nakedParts(character.group)).toContain('bål är hudfärgad');
   });
 });
 

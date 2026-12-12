@@ -54,6 +54,9 @@ export function createCharacter(options: CharacterOptions): CharacterView {
   };
   const rig = buildRig(options.hair, options.jersey);
   if (options.scale) rig.root.scale.setScalar(options.scale);
+  // Granskningen i tests/clothing.ts läser paletten härifrån och vägrar granska en figur
+  // som saknar den: kärnans färg måste vara ett plagg i just den här figurens palett.
+  rig.root.userData.palette = palette;
 
   // Huvud och hals har alltid hudfärg.
   rig.head.traverse((object) => {
