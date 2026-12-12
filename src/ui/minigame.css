@@ -1,0 +1,156 @@
+/* Momentrutan: pilar, mätare och instruktion i handlingsrutan (se minigame.ts). */
+
+.mini-widget {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0 3px;
+}
+
+.mini-widget[hidden] {
+  display: none;
+}
+
+/* Innan knappen hålls in är momentet bara en förhandsvisning. */
+.hud-prompt.is-idle .mini-widget {
+  opacity: 0.55;
+}
+
+/* En pil på en tangent. */
+.mini-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+  color: #cbd5e1;
+}
+
+.mini-key.is-lit {
+  background: #facc15;
+  color: #0f172a;
+}
+
+.mini-key.is-done {
+  background: #22c55e;
+  color: #052e16;
+}
+
+/* Pilen är en triangel i tangentens textfärg: inga tecken som ritas olika på olika datorer. */
+.mini-arrow {
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+}
+
+.mini-arrow--left {
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+.mini-arrow--right {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.mini-arrow--up {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mini-arrow--down {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.mini-garment {
+  min-width: 48px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+/* Liggande mätare. Markören går från vänsterkant (0) till högerkant (1). */
+.mini-meter {
+  position: relative;
+  flex: 1 1 auto;
+  width: 190px;
+  min-width: 110px;
+  height: 14px;
+  margin: 7px 3px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Lagom varmt: kallt (blått) till vänster, varmt (rött) till höger. */
+.mini-meter--heat {
+  background: linear-gradient(to right, #2563eb, #93c5fd 30%, #fecaca 70%, #dc2626);
+}
+
+.mini-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px #bbf7d0;
+}
+
+/* Lika bred som mätaren och flyttas med transform, så att 100 % är hela mätarens bredd. */
+.mini-marker {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mini-marker::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -6px;
+  bottom: -6px;
+  width: 8px;
+  box-sizing: border-box;
+  border: 2px solid #0f172a;
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+/* Efter en miss räknas inga tryck en stund: markören blir röd. */
+.mini-meter.is-blocked .mini-marker::before {
+  background: #f87171;
+}
+
+.mini-dots {
+  flex: none;
+  display: flex;
+  gap: 5px;
+}
+
+.mini-dot {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid #cbd5e1;
+  border-radius: 50%;
+}
+
+.mini-dot.is-on {
+  border-color: #22c55e;
+  background: #22c55e;
+}
+
+/* Instruktionen. Första gången den syns under en runda är den stor (se InstructionTutor). */
+.hud-prompt .mini-help.is-big {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+@media (max-height: 360px) and (max-width: 800px) {
+  .hud-prompt .mini-help.is-big {
+    font-size: 14px;
+  }
+
+  .mini-meter {
+    width: 130px;
+  }
+}

@@ -1,9 +1,11 @@
 import type { ActionTarget, GameEvent, GameState } from '../sim/game';
-import { targetLabel } from '../sim/game';
+import { targetKey, targetLabel } from '../sim/game';
 import { guideHint } from '../sim/guide';
+import type { MiniState } from '../sim/minigames';
 import { wholeSeconds } from '../sim/scoring';
 import { nextRequiredTask, TASK_LABELS, TASK_ORDER, type TaskId } from '../sim/tasks';
 import './hud.css';
+import { describeMini, InstructionTutor, MiniPanel, previewMini } from './minigame';
 
 const BUBBLE_SECONDS = 3;
 const LOW_TIME_SECONDS = 15;
@@ -34,7 +36,22 @@ export function bubbleFor(event: GameEvent): { speaker: string; text: string } |
   }
 }
 
-/** Klocka, checklista, förloppsring, tips och pratbubblor ovanpå 3D-vyn. */
+/**
+ * Momentet som handlingsrutan ska visa för det spelaren kan göra (`prompt`).
+ * Medan knappen hålls in (`active`) är det spelets eget moment. Dessförinnan är det en
+ * förhandsvisning i utgångsläget, så att spelaren ser vad som väntar. `mini` är null för
+ * uppgifterna där man bara håller in.
+ */
+export function promptMini(
+  state: GameState,
+  prompt: ActionTarget | null,
+): { mini: MiniState | null; active: boolean } {
+  if (prompt === null) return { mini: null, active: false };
+  if (state.action.key === targetKey(prompt)) return { mini: state.action.mini, active: true };
+  return { mini: previewMini(prompt, state), active: false };
+}
+
+/** Klocka, checklista, handlingsruta med moment, tips och pratbubblor ovanpå 3D-vyn. */
 export class Hud {
   private readonly root: HTMLElement;
   private readonly timer: HTMLElement;
@@ -45,9 +62,16 @@ export class Hud {
   private readonly prompt: HTMLElement;
   private readonly ring: HTMLElement;
   private readonly promptLabel: HTMLElement;
+  private readonly panel: MiniPanel;
+  private readonly tutor = new InstructionTutor();
+  private readonly touch: boolean;
+  /** Rundan som visas: en ny runda har ett nytt tillstånd, och då är instruktionerna nya igen. */
+  private round: GameState | null = null;
+  private lastNow = 0;
   private bubbleUntil = 0;
 
   constructor(parent: HTMLElement, touch: boolean) {
+    this.touch = touch;
     this.root = document.createElement('div');
     // Med touchkontroller måste handlingsrutan flytta på sig i smala fönster (se hud.css).
     this.root.className = touch ? 'hud hud--touch' : 'hud';
@@ -59,8 +83,7 @@ export class Hud {
       <div class="hud-hint" hidden></div>
       <div class="hud-prompt" hidden>
         <div class="hud-ring"></div>
-        <div><span class="hud-prompt-label"></span>
-        <small>${touch ? 'Håll in knappen' : 'Håll in MELLANSLAG'}</small></div>
+        <div class="hud-prompt-body"><span class="hud-prompt-label"></span></div>
       </div>
     `;
     parent.appendChild(this.root);
@@ -71,6 +94,8 @@ export class Hud {
     this.prompt = this.root.querySelector('.hud-prompt')!;
     this.ring = this.root.querySelector('.hud-ring')!;
     this.promptLabel = this.root.querySelector('.hud-prompt-label')!;
+    // Momentets pilar eller mätare och instruktionen hamnar under uppgiftens namn.
+    this.panel = new MiniPanel(this.root.querySelector<HTMLElement>('.hud-prompt-body')!);
 
     const list = this.root.querySelector('.hud-list')!;
     for (const task of TASK_ORDER) {
@@ -91,6 +116,13 @@ export class Hud {
 
   /** `prompt` är det spelaren kan göra just nu, `now` är klockan i sekunder. */
   update(state: GameState, prompt: ActionTarget | null, now: number): void {
+    if (state !== this.round) {
+      this.round = state;
+      this.tutor.reset();
+    }
+    const dt = now - this.lastNow;
+    this.lastNow = now;
+
     this.timer.textContent = formatTime(state.timeLeft);
     this.timer.classList.toggle('is-low', state.timeLeft <= LOW_TIME_SECONDS);
 
@@ -124,6 +156,15 @@ export class Hud {
       const progress =
         state.action.duration > 0 ? (state.action.progress / state.action.duration) * 100 : 0;
       this.ring.style.setProperty('--progress', progress.toFixed(1));
+
+      const { mini, active } = promptMini(state, prompt);
+      const view = describeMini(mini, this.touch);
+      this.ring.hidden = !view.ring;
+      this.prompt.classList.toggle('has-mini', view.kind !== 'hold');
+      this.prompt.classList.toggle('is-idle', !active);
+      // Bara tiden instruktionen faktiskt syns räknas som att spelaren har sett den.
+      const big = view.kind !== 'hold' && !stunned && this.tutor.isBig(view.instruction, dt);
+      this.panel.render(view, big);
     }
   }
 }

@@ -15,11 +15,11 @@ export interface MenuOptions {
 
 const KEYBOARD_HELP = `<li><b>WASD</b> eller <b>piltangenter</b>: spring</li>
          <li><b>Shift</b>: gå försiktigt över vattenpölar</li>
-         <li>Håll in <b>mellanslag</b> för att göra saker</li>`;
+         <li>Håll in <b>mellanslag</b> och följ pilarna för att göra saker</li>`;
 
 const TOUCH_HELP = `<li>Styr med spaken till vänster</li>
          <li>Dra spaken lite grann för att gå försiktigt över vattenpölar</li>
-         <li>Håll in knappen till höger för att göra saker</li>`;
+         <li>Håll in knappen <b>GÖR</b> och följ pilarna med spaken för att göra saker</li>`;
 
 /** Startmenyn: titel, kort förklaring, styrning, rekord och ljudknapp. */
 export class Menu {

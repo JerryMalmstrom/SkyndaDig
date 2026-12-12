@@ -133,6 +133,8 @@
 /* Förloppsringen fylls medurs. --progress går från 0 till 100. */
 .hud-ring {
   --progress: 0;
+  /* Ringen behåller sin form även när texten bredvid behöver all plats. */
+  flex: none;
   width: 46px;
   height: 46px;
   border-radius: 50%;
@@ -141,11 +143,25 @@
     conic-gradient(#facc15 calc(var(--progress) * 1%), rgba(255, 255, 255, 0.25) 0);
 }
 
+.hud-ring[hidden] {
+  display: none;
+}
+
 .hud-prompt small {
   display: block;
   font-size: 12px;
   font-weight: 600;
   color: #cbd5e1;
+}
+
+/* Med ett moment är rutan högre: då är den en rundad ruta i stället för en pille. */
+.hud-prompt.has-mini {
+  padding: 8px 18px 8px 12px;
+  border-radius: 22px;
+}
+
+.hud-prompt-label {
+  display: block;
 }
 
 /*
@@ -178,8 +194,29 @@
    */
   .hud--touch .hud-prompt {
     bottom: 172px;
-    max-width: calc(100vw - 16px);
+  }
+
+  /*
+   * Momentets instruktion kan vara bredare än skärmen. Rutan får hela bredden att breda ut
+   * sig på och texten bryts, i stället för att sticka ut.
+   */
+  .hud-prompt.has-mini,
+  .hud--touch .hud-prompt {
+    left: 8px;
+    right: 8px;
+    width: fit-content;
+    margin: 0 auto;
+    transform: none;
     box-sizing: border-box;
+  }
+
+  .hud-prompt .mini-help {
+    white-space: normal;
+  }
+
+  /* Den gamla pratbubblan låg precis ovanför en låg handlingsruta. Med ett moment lyfts den. */
+  .hud--touch:has(.hud-prompt.has-mini:not([hidden])) .hud-bubble {
+    bottom: 312px;
   }
 
   /* Tipset och bubblan får hela bredden att breda ut sig på, så att de inte blir höga. */
