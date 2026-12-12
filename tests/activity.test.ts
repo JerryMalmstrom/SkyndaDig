@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { activityOf, playerFrame, REACTION_SECONDS } from '../src/render/activity';
-import { isCoreClothed, lookFor, SKIN, type Palette } from '../src/render/outfits';
+import {
+  CORE_PARTS,
+  DRESS_STEPS,
+  isCoreClothed,
+  lookFor,
+  SKIN,
+  TOWEL,
+  type Palette,
+} from '../src/render/outfits';
 import { Game, type GameState } from '../src/sim/game';
-import type { TaskId } from '../src/sim/tasks';
+import { outfitOf, type TaskId } from '../src/sim/tasks';
 import { playRound } from './bot-player';
 
 const PALETTE: Palette = { jersey: 0x2563eb, hoodie: 0xf59e0b, skin: SKIN };
@@ -209,21 +217,75 @@ describe('playerFrame', () => {
   });
 
   // Barnanpassning genom en hel runda: i varje bildruta är kärnan påklädd, och spelaren
-  // syns inte i något bås.
-  it.each([1, 2, 3, 4, 5, 6])('är påklädd i varje bildruta av en hel runda (frö %i)', (seed) => {
-    let frames = 0;
-    const kinds = new Set<string>();
-    playRound(seed, 1 / 30, (state) => {
-      const frame = playerFrame(state, state.elapsed, PALETTE);
-      frames++;
-      kinds.add(frame.activity.kind);
-      expect(isCoreClothed(frame.look, PALETTE.skin), `bild ${frames}`).toBe(true);
-      expect(frame.visible, `bild ${frames}`).toBe(state.player.inBooth === null);
+  // syns inte i något bås. Rundorna spelas både utan och med handduk: handduken är frivillig,
+  // så utan den varianten kommer klädläget `towel` aldrig med.
+  describe.each([
+    { variant: 'utan handduk', fetchTowel: false },
+    { variant: 'med handduk', fetchTowel: true },
+  ])('en hel runda $variant', ({ fetchTowel }) => {
+    it.each([1, 2, 3, 4, 5, 6])('är påklädd i varje bildruta (frö %i)', (seed) => {
+      let frames = 0;
+      let towelFrames = 0;
+      let towelShown = 0;
+      let slipsInTowel = 0;
+      const kinds = new Set<string>();
+      playRound(
+        seed,
+        1 / 30,
+        (state) => {
+          const frame = playerFrame(state, state.elapsed, PALETTE);
+          frames++;
+          kinds.add(frame.activity.kind);
+          expect(isCoreClothed(frame.look, PALETTE.skin), `bild ${frames}`).toBe(true);
+          expect(frame.visible, `bild ${frames}`).toBe(state.player.inBooth === null);
+          // Handduksvit kärna utan handduk vore en naken figur i vitt.
+          const towelWhite = CORE_PARTS.some((part) => frame.look.colors[part] === TOWEL);
+          expect(towelWhite && !frame.look.show.towel, `bild ${frames}`).toBe(false);
+          if (frame.look.show.towel) towelShown++;
+          if (outfitOf(state.tasks) === 'towel') {
+            towelFrames++;
+            if (state.player.stunKind === 'slip') slipsInTowel++;
+            // I klädläget sitter handduken på, utom i slutet av påklädningen när tröjan är på.
+            const dressedOver = frame.activity.kind === 'dress' && frame.activity.progress >= DRESS_STEPS.hoodie;
+            expect(frame.look.show.towel, `bild ${frames}`).toBe(!dressedOver);
+          }
+        },
+        { fetchTowel },
+      );
+      expect(frames).toBeGreaterThan(300);
+      // Rundan gick igenom ombytena, inte bara stod still.
+      for (const kind of ['undress', 'packTrunk', 'dress', 'grabBag', 'search']) {
+        expect(kinds, kind).toContain(kind);
+      }
+      if (fetchTowel) {
+        // Varianten gick verkligen igenom handduksläget, och torkade sig med handduken.
+        expect(towelFrames).toBeGreaterThan(300);
+        expect(towelShown).toBeGreaterThan(300);
+        expect(kinds).toContain('towel');
+        expect(kinds).toContain('dryWithTowel');
+        expect(kinds).not.toContain('dryWithoutTowel');
+      } else {
+        expect(towelFrames).toBe(0);
+        expect(towelShown).toBe(0);
+        expect(kinds).toContain('dryWithoutTowel');
+        expect(slipsInTowel).toBe(0);
+      }
     });
-    expect(frames).toBeGreaterThan(300);
-    // Rundan gick igenom ombytena, inte bara stod still.
-    for (const kind of ['undress', 'packTrunk', 'dress', 'grabBag', 'search']) {
-      expect(kinds, kind).toContain(kind);
+  });
+
+  it('rundorna med handduk innehåller halkningar i handduk', () => {
+    // Boten väjer inte för pölarna. Minst en av rundorna ovan ska ha halkat i handduk.
+    let slipsInTowel = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      playRound(
+        seed,
+        1 / 30,
+        (state) => {
+          if (outfitOf(state.tasks) === 'towel' && state.player.stunKind === 'slip') slipsInTowel++;
+        },
+        { fetchTowel: true },
+      );
     }
+    expect(slipsInTowel).toBeGreaterThan(100);
   });
 });

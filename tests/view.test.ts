@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { GameView } from '../src/render/view';
 import { Game } from '../src/sim/game';
+import { stunPlayer } from '../src/sim/player';
 import type { GameState } from '../src/sim/game';
 import { DOOR, PARENT_POS, ROOM } from '../src/sim/layout';
 import { guideTarget } from '../src/sim/guide';
@@ -251,25 +252,110 @@ describe('GameView', () => {
       expect(figuresIn(scene)).toHaveLength(6);
     });
 
-    // Hela rundor med riktiga hinder: allt som ritas granskas, bildruta för bildruta.
-    it.each([1, 2, 3])('ingen visas naken under en hel runda (frö %i)', (seed) => {
-      const scene = new THREE.Scene();
-      const view = new GameView(scene);
-      let checked = 0;
-      let first = true;
-      playRound(seed, 1 / 30, (state, frame) => {
-        if (first) view.reset(state);
-        first = false;
-        view.sync(state, state.elapsed);
+    // Hela rundor med riktiga hinder: allt som ritas granskas, i varje bildruta.
+    describe('hela rundor', () => {
+      interface Watched {
+        /** Bildrutor som granskades (alla). */
+        checked: number;
+        /** Bildrutor där spelaren ritades i klädläget `towel`, med handduken på. */
+        inTowel: number;
+        /** Bildrutor där spelaren halkade i handduk. */
+        slippingInTowel: number;
+        /** Hur långt bakåt spelaren som mest låg i handduk (−π/2 = på rygg). */
+        flattestInTowel: number;
+        /** Aktiviteter som visades medan spelaren bar handduk. */
+        activitiesInTowel: Set<string>;
+      }
+
+      /**
+       * Spelar en runda med boten och granskar klädseln hos alla figurer i varje bildruta.
+       * @param staged Får ändra tillståndet före ritningen, t.ex. för att ställa upp en halkning.
+       */
+      function watchRound(
+        seed: number,
+        fetchTowel: boolean,
+        staged?: (state: GameState) => void,
+      ): Watched {
+        const scene = new THREE.Scene();
+        const view = new GameView(scene);
         const figure = playerFigure(scene);
-        expect(figure.visible, `bild ${frame}`).toBe(state.player.inBooth === null);
-        // Var tredje bildruta räcker för klädseln och håller testet snabbt.
-        if (frame % 3 === 0) {
-          expect(nakedParts(scene), `bild ${frame}`).toEqual([]);
-          checked++;
+        const body = playerBody(scene);
+        const towel = part(figure, 'handduk');
+        const watched: Watched = {
+          checked: 0,
+          inTowel: 0,
+          slippingInTowel: 0,
+          flattestInTowel: 0,
+          activitiesInTowel: new Set(),
+        };
+        let first = true;
+        playRound(
+          seed,
+          1 / 30,
+          (state, frame) => {
+            if (first) view.reset(state);
+            first = false;
+            staged?.(state);
+            view.sync(state, state.elapsed);
+            expect(figure.visible, `bild ${frame}`).toBe(state.player.inBooth === null);
+            expect(nakedParts(scene), `bild ${frame}`).toEqual([]);
+            watched.checked++;
+            if (outfitOf(state.tasks) === 'towel' && figure.visible) {
+              // Handduken som ritas, inte bara klädläget: den ska sitta på tills tröjan är på.
+              if (isDrawn(towel)) watched.inTowel++;
+              if (state.player.stunKind === 'slip') {
+                watched.slippingInTowel++;
+                watched.flattestInTowel = Math.min(watched.flattestInTowel, body.rotation.x);
+              }
+              const [type, name] = (state.action.key ?? '').split(':');
+              if (type) watched.activitiesInTowel.add(type === 'search' ? type : name);
+            }
+          },
+          { fetchTowel },
+        );
+        return watched;
+      }
+
+      it.each([1, 2, 3])('ingen visas naken under en hel runda utan handduk (frö %i)', (seed) => {
+        const watched = watchRound(seed, false);
+        expect(watched.checked).toBeGreaterThan(1000);
+        // Utan handduk kommer klädläget aldrig: det är därför rundorna också spelas med.
+        expect(watched.inTowel).toBe(0);
+      });
+
+      // Boten väjer inte för pölarna, så på vägen från duschen halkar den i handduk.
+      it.each([1, 2, 3])('ingen visas naken under en hel runda med handduk (frö %i)', (seed) => {
+        const watched = watchRound(seed, true);
+        expect(watched.checked).toBeGreaterThan(1000);
+        expect(watched.inTowel).toBeGreaterThan(300);
+        expect(watched.slippingInTowel).toBeGreaterThan(30);
+        expect(watched.flattestInTowel).toBeCloseTo(-Math.PI / 2);
+        for (const activity of ['dry', 'dress', 'search']) {
+          expect(watched.activitiesInTowel, activity).toContain(activity);
         }
       });
-      expect(checked).toBeGreaterThan(100);
+
+      // Halkningar som ställs upp där boten inte råkar halka själv: mitt i torkningen, mitt i
+      // letandet och mitt i påklädningen medan handduken sitter kvar.
+      it.each([1, 2])('ingen visas naken när spelaren halkar mitt i det hen gör i handduk (frö %i)', (seed) => {
+        const pending = new Set(['dry', 'search', 'dress']);
+        const staged = (state: GameState): void => {
+          if (outfitOf(state.tasks) !== 'towel' || state.player.stunLeft > 0) return;
+          const action = state.action;
+          if (action.key === null || action.duration <= 0) return;
+          const [type, name] = action.key.split(':');
+          const kind = type === 'search' ? type : name;
+          // Påklädningen avbryts före 0,8, där handduken byts mot tröjan.
+          if (pending.has(kind) && action.progress / action.duration >= 0.45) {
+            pending.delete(kind);
+            stunPlayer(state.player, 'slip', CONFIG.puddles.slipSeconds);
+          }
+        };
+        const watched = watchRound(seed, true, staged);
+        expect([...pending]).toEqual([]);
+        expect(watched.slippingInTowel).toBeGreaterThan(3 * 40);
+        expect(watched.flattestInTowel).toBeCloseTo(-Math.PI / 2);
+      });
     });
   });
 

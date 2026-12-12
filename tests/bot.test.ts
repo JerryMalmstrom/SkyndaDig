@@ -37,4 +37,29 @@ describe('hela rundor med riktiga hinder', () => {
     expect(slips).toBeGreaterThan(0);
     expect(parentCaught).toBeGreaterThan(0);
   });
+
+  it('en bot som hämtar handduken gör det före duschen och vinner ändå de flesta rundorna', () => {
+    let wins = 0;
+    for (const seed of SEEDS) {
+      let showeredWithoutTowel = false;
+      const { phase, state } = playRound(
+        seed,
+        1 / 30,
+        (s) => {
+          if (s.player.inBooth !== null && !s.tasks.towel) showeredWithoutTowel = true;
+        },
+        { fetchTowel: true },
+      );
+      expect(['won', 'lost'], `frö ${seed}`).toContain(phase);
+      expect(showeredWithoutTowel, `frö ${seed}`).toBe(false);
+      expect(state.player.inBooth).toBeNull();
+      if (state.tasks.shower) expect(state.tasks.towel, `frö ${seed}`).toBe(true);
+      if (phase === 'won') wins++;
+    }
+    expect(wins / SEEDS.length).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('utan valet hämtar boten aldrig handduken', () => {
+    for (const seed of SEEDS) expect(playRound(seed, 1 / 30).state.tasks.towel, `frö ${seed}`).toBe(false);
+  });
 });
