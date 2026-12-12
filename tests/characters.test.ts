@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { createCharacter, EMPTY_HANDS, SKIN } from '../src/render/characters';
 import {
   dressLook,
+  DRESS_STEPS,
   lookFor,
   TOWEL,
   undressLook,
+  UNDRESS_STEPS,
   type Palette,
 } from '../src/render/outfits';
 import {
@@ -29,6 +31,17 @@ const OUTFITS: readonly Outfit[] = ['gear', 'baseLayer', 'towel', 'clothes'];
 const PALETTE: Palette = { jersey: 0x2563eb, hoodie: 0xf59e0b, skin: SKIN };
 
 const newCharacter = () => createCharacter({ jersey: 0x2563eb, hair: 0x92400e, hoodie: 0xf59e0b });
+
+/**
+ * Framsteg att pröva i ett ombyte: jämna steg om 0,01 och dessutom varje tröskel med ett
+ * hårstrå före och efter, så att ett plagg som byts en aning för tidigt eller sent märks.
+ */
+function progressSteps(thresholds: Readonly<Record<string, number>>): number[] {
+  const steps: number[] = [];
+  for (let i = 0; i <= 100; i++) steps.push(i / 100);
+  for (const at of Object.values(thresholds)) steps.push(at - 0.0001, at, at + 0.0001);
+  return steps.sort((a, b) => a - b);
+}
 
 /** Varje pose figuren kan hamna i, med ett namn för felmeddelanden. */
 function everyPose(): Array<[string, Pose]> {
@@ -135,20 +148,30 @@ describe('figuren visas aldrig naken', () => {
 
   it('medan utrustningen tas av, i varje steg', () => {
     const character = newCharacter();
-    for (let progress = 0; progress <= 1.0001; progress += 0.01) {
+    for (const progress of progressSteps(UNDRESS_STEPS)) {
       character.setLook(undressLook(progress, PALETTE));
       character.setPose(activityPose('undress', progress, progress * 3));
-      expect(nakedParts(character.group), `av ${progress.toFixed(2)}`).toEqual([]);
+      expect(nakedParts(character.group), `av ${progress.toFixed(4)}`).toEqual([]);
     }
   });
 
   it.each(['towel', 'baseLayer'] as const)('medan figuren klär på sig från %s, i varje steg', (from) => {
     const character = newCharacter();
-    for (let progress = 0; progress <= 1.0001; progress += 0.01) {
+    for (const progress of progressSteps(DRESS_STEPS)) {
       character.setLook(dressLook(from, progress, PALETTE));
       character.setPose(activityPose('dress', progress, progress * 3));
-      expect(nakedParts(character.group), `på ${progress.toFixed(2)}`).toEqual([]);
+      expect(nakedParts(character.group), `på ${progress.toFixed(4)}`).toEqual([]);
     }
+  });
+
+  it('stegen i ombytena prövar varje tröskel med ett hårstrå före och efter', () => {
+    const steps = progressSteps(DRESS_STEPS);
+    expect(steps).toHaveLength(101 + 9);
+    for (const at of Object.values(DRESS_STEPS)) {
+      expect(steps).toContain(at - 0.0001);
+      expect(steps).toContain(at + 0.0001);
+    }
+    expect(steps).toContain(DRESS_STEPS.hoodie);
   });
 
   it('i handduk hålls även en vild pose innanför handduken', () => {

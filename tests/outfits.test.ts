@@ -27,6 +27,17 @@ function isDecent(look: Look): boolean {
   return !towelWhite || look.show.towel;
 }
 
+/**
+ * Framsteg att pröva i ett ombyte: täta jämna steg och dessutom varje tröskel med ett hårstrå
+ * före och efter, så att ett plagg som byts en aning för tidigt eller sent märks.
+ */
+function progressSteps(thresholds: Readonly<Record<string, number>>): number[] {
+  const steps: number[] = [];
+  for (let i = 0; i <= 200; i++) steps.push(i / 200);
+  for (const at of Object.values(thresholds)) steps.push(at - 0.0001, at, at + 0.0001);
+  return steps.sort((a, b) => a - b);
+}
+
 describe('klädlägen', () => {
   it.each(OUTFITS)('%s har en färg för varje kroppsdel och ett besked för varje plagg', (outfit) => {
     const look = lookFor(outfit, PALETTE);
@@ -93,9 +104,22 @@ describe('ta av utrustningen', () => {
   });
 
   it('varje mellanläge är fullt påklätt', () => {
-    for (let progress = 0; progress <= 1.0001; progress += 0.005) {
-      expect(isDecent(undressLook(progress, PALETTE)), progress.toFixed(3)).toBe(true);
+    for (const progress of progressSteps(UNDRESS_STEPS)) {
+      expect(isDecent(undressLook(progress, PALETTE)), progress.toFixed(4)).toBe(true);
     }
+  });
+
+  it('varje del sitter kvar ända fram till sin tröskel och är borta strax efter', () => {
+    const at = (progress: number) => undressLook(progress, PALETTE).show;
+    for (const garment of ['helmet', 'shoulderPads', 'gloves'] as const) {
+      const step = UNDRESS_STEPS[garment];
+      expect(at(step - 0.0001)[garment], garment).toBe(true);
+      expect(at(step)[garment], garment).toBe(false);
+      expect(at(step + 0.0001)[garment], garment).toBe(false);
+    }
+    // Underställets färger kommer först när allt är av; dessförinnan är kärnan utrustning.
+    expect(undressLook(UNDRESS_STEPS.rest - 0.0001, PALETTE).colors.torso).toBe(PALETTE.jersey);
+    expect(undressLook(UNDRESS_STEPS.rest, PALETTE)).toEqual(lookFor('baseLayer', PALETTE));
   });
 });
 
@@ -106,15 +130,22 @@ describe('klä på sig', () => {
   });
 
   it.each(['towel', 'baseLayer'] as const)('från %s: varje mellanläge är fullt påklätt', (from) => {
-    for (let progress = 0; progress <= 1.0001; progress += 0.005) {
-      expect(isDecent(dressLook(from, progress, PALETTE)), progress.toFixed(3)).toBe(true);
+    for (const progress of progressSteps(DRESS_STEPS)) {
+      expect(isDecent(dressLook(from, progress, PALETTE)), progress.toFixed(4)).toBe(true);
     }
   });
 
   it('handduken sitter kvar tills tröjan är på', () => {
-    for (let progress = 0; progress < DRESS_STEPS.hoodie; progress += 0.005) {
-      expect(dressLook('towel', progress, PALETTE).show.towel, progress.toFixed(3)).toBe(true);
+    for (const progress of progressSteps(DRESS_STEPS)) {
+      if (progress >= DRESS_STEPS.hoodie) continue;
+      const look = dressLook('towel', progress, PALETTE);
+      expect(look.show.towel, progress.toFixed(4)).toBe(true);
+      // Så länge handduken sitter kvar är kärnan handduksvit under den.
+      for (const part of CORE_PARTS) expect(look.colors[part], progress.toFixed(4)).toBe(TOWEL);
     }
+    // Ett hårstrå före tröskeln sitter den fortfarande kvar; ett hårstrå efter är den borta.
+    expect(dressLook('towel', DRESS_STEPS.hoodie - 0.0001, PALETTE).show.towel).toBe(true);
+    expect(dressLook('towel', DRESS_STEPS.hoodie + 0.0001, PALETTE).show.towel).toBe(false);
     const dressed = dressLook('towel', DRESS_STEPS.hoodie, PALETTE);
     expect(dressed.show.towel).toBe(false);
     expect(dressed.colors.torso).toBe(PALETTE.hoodie);
