@@ -307,15 +307,16 @@ const GRAB: readonly Keyframe[] = [
   [1, { shoulderR: 0.35, elbowR: 0.7 }],
 ];
 
+// Reaktionerna börjar i stående: letandet före dem slutar där, så det blir inget ryck.
 const SHRUG: readonly Keyframe[] = [
-  [0, { bodyY: -0.2, lean: 0.6 }],
+  [0, {}],
   [0.4, { shoulderOutL: 0.9, shoulderOutR: 0.9, elbowL: 1.6, elbowR: 1.6, headYaw: 0.3 }],
   [0.7, { shoulderOutL: 0.9, shoulderOutR: 0.9, elbowL: 1.6, elbowR: 1.6, headYaw: -0.3 }],
   [1, {}],
 ];
 
 const HOLD_UP: readonly Keyframe[] = [
-  [0, { bodyY: -0.2, lean: 0.6 }],
+  [0, {}],
   [0.35, { shoulderR: 2.9, elbowR: 0.1, shoulderOutR: 0.2, headPitch: -0.3 }],
   [0.8, { shoulderR: 2.9, elbowR: 0.1, shoulderOutR: 0.2, headPitch: -0.3 }],
   [1, {}],

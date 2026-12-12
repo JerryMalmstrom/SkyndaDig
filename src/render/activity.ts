@@ -45,7 +45,10 @@ const IDLE: Activity = { kind: 'none', progress: 0 };
 export function activityOf(state: GameState, reaction: Reaction | null = null): Activity {
   const action = state.action;
   if (action.key === null || action.duration <= 0) {
-    if (reaction && reaction.age < REACTION_SECONDS) {
+    // Den som rör sig visar gången, inte reaktionen: annars glider figuren fram med armarna
+    // i vädret. Efter rundans slut står simuleringen still, och då går ingen.
+    const walking = state.phase === 'playing' && state.player.moving;
+    if (reaction && reaction.age < REACTION_SECONDS && !walking) {
       return { kind: reaction.kind, progress: reaction.age / REACTION_SECONDS };
     }
     return IDLE;

@@ -97,10 +97,16 @@ describe('poser', () => {
   });
 
   it('varje aktivitet börjar i stående, så att övergången inte hackar', () => {
-    // Reaktionerna efter en genomsökning börjar i stället nedhukade, där letandet slutade.
+    // Det gäller också reaktionerna efter en genomsökning: letandet slutar i stående.
     for (const kind of ACTIVITY_KINDS) {
-      if (kind === 'shrug' || kind === 'holdUp') continue;
       expect(difference(activityPose(kind, 0, 1.23), pose()), kind).toBeLessThan(0.02);
+    }
+  });
+
+  it('reaktionen tar vid där letandet slutar, utan ryck', () => {
+    for (const kind of ['shrug', 'holdUp'] as const) {
+      const step = difference(activityPose('search', 1, 1.23), activityPose(kind, 0, 1.23));
+      expect(step, kind).toBeLessThan(0.02);
     }
   });
 

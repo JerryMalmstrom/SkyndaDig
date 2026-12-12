@@ -71,6 +71,46 @@ describe('activityOf', () => {
   });
 });
 
+describe('reaktionen och gången', () => {
+  const HOLD_UP = { kind: 'holdUp', age: REACTION_SECONDS * 0.5 } as const;
+
+  it('en reaktion visas inte medan spelaren rör sig: då går gångposen före', () => {
+    const state = newState();
+    const still = playerFrame(state, 0.1, PALETTE, HOLD_UP);
+    expect(still.activity.kind).toBe('holdUp');
+    expect(still.pose.shoulderR).toBeGreaterThan(2);
+    expect(still.carry.sock).toBe(true);
+
+    state.player.moving = true;
+    for (const running of [false, true]) {
+      state.player.running = running;
+      const moving = playerFrame(state, 0.1, PALETTE, HOLD_UP);
+      expect(activityOf(state, HOLD_UP).kind).toBe('none');
+      expect(moving.pose).toEqual(playerFrame(state, 0.1, PALETTE).pose);
+      expect(Math.abs(moving.pose.hipL)).toBeGreaterThan(0.2);
+      // Strumpan hålls bara upp tillsammans med posen som håller upp den.
+      expect(moving.carry.sock).toBe(false);
+    }
+    const shrug = { kind: 'shrug', age: 0.3 } as const;
+    expect(playerFrame(state, 0.1, PALETTE, shrug).pose).toEqual(playerFrame(state, 0.1, PALETTE).pose);
+  });
+
+  it('reaktionen kommer tillbaka om spelaren stannar innan den är över', () => {
+    const state = newState();
+    state.player.moving = true;
+    expect(activityOf(state, HOLD_UP).kind).toBe('none');
+    state.player.moving = false;
+    expect(activityOf(state, HOLD_UP).kind).toBe('holdUp');
+  });
+
+  it('efter rundans slut går ingen: då visas reaktionen även om spelaren var i rörelse', () => {
+    const state = newState();
+    state.player.moving = true;
+    state.phase = 'won';
+    expect(activityOf(state, HOLD_UP).kind).toBe('holdUp');
+  });
+});
+
 describe('playerFrame', () => {
   it('spelaren syns utom i duschbåset', () => {
     const state = newState(['undress', 'packTrunk']);
