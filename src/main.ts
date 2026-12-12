@@ -43,6 +43,7 @@ function boot(): void {
   const touch = touchDevice ? new TouchControls(ui) : null;
   const hud = new Hud(ui, touch !== null);
   const sfx = new Sfx();
+  sfx.unlockOn(document);
   const sound = new SoundSwitch((enabled) => {
     sfx.enabled = enabled;
   });

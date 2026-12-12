@@ -4,7 +4,6 @@ export interface PressEvent {
   pointerType: string;
   clientX: number;
   clientY: number;
-  timeStamp: number;
 }
 
 /** Det lilla av en knapp som onPress behöver, så att den går att testa utan webbläsare. */
@@ -13,11 +12,11 @@ export interface PressTarget {
     type: 'pointerdown' | 'pointerup' | 'pointercancel',
     listener: (event: PressEvent) => void,
   ): void;
-  addEventListener(type: 'click', listener: (event: { timeStamp: number }) => void): void;
+  addEventListener(type: 'click', listener: () => void): void;
   getBoundingClientRect(): { left: number; right: number; top: number; bottom: number };
 }
 
-/** Så länge efter ett fingertryck räknas webbläsarens klick som samma tryck (ms). */
+/** Så länge efter ett fingertryck väntar knappen på webbläsarens klick för samma tryck (ms). */
 const SAME_PRESS_MS = 700;
 
 /**
@@ -26,11 +25,14 @@ const SAME_PRESS_MS = 700;
  * Ett vanligt `click` räcker inte på pekskärm. Ligger en tumme kvar på spaken när rundan
  * tar slut skickar webbläsaren inget klick för nästa finger, och då gick "Spela igen" inte
  * att trycka på. Därför räknas också ett finger som sätts ned på knappen och lyfts där.
- * Klicket som webbläsaren oftast skickar efteråt räknas inte en gång till.
+ * Klicket som webbläsaren oftast skickar efteråt räknas inte en gång till: efter ett lyckat
+ * fingertryck sväljs nästa klick. Kommer det inget klick glöms det efter en kort stund.
+ * Händelsernas tidsstämplar används inte, eftersom webbläsare inte räknar dem likadant.
  */
 export function onPress(button: PressTarget, handler: () => void): void {
   let finger: number | null = null;
-  let pressedAt = -Infinity;
+  let swallowClick = false;
+  let forget: ReturnType<typeof setTimeout> | undefined;
 
   button.addEventListener('pointerdown', (event) => {
     if (event.pointerType !== 'mouse') finger = event.pointerId;
@@ -48,12 +50,19 @@ export function onPress(button: PressTarget, handler: () => void): void {
       event.clientY >= rect.top &&
       event.clientY <= rect.bottom;
     if (!inside) return;
-    pressedAt = event.timeStamp;
+    swallowClick = true;
+    clearTimeout(forget);
+    forget = setTimeout(() => {
+      swallowClick = false;
+    }, SAME_PRESS_MS);
     handler();
   });
-  button.addEventListener('click', (event) => {
-    const sincePress = event.timeStamp - pressedAt;
-    if (sincePress >= 0 && sincePress < SAME_PRESS_MS) return;
+  button.addEventListener('click', () => {
+    if (swallowClick) {
+      swallowClick = false;
+      clearTimeout(forget);
+      return;
+    }
     handler();
   });
 }

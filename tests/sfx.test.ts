@@ -5,6 +5,7 @@ import type { GameEvent } from '../src/sim/game';
 /** Det lilla av AudioContext som Sfx använder. */
 class FakeContext {
   static last: FakeContext | null = null;
+  static created = 0;
   state: 'suspended' | 'running' | 'closed' = 'suspended';
   currentTime = 5;
   destination = {};
@@ -13,6 +14,7 @@ class FakeContext {
 
   constructor() {
     FakeContext.last = this;
+    FakeContext.created++;
   }
 
   resume(): Promise<void> {
@@ -70,6 +72,7 @@ function unlocked(doc = fakeDocument()): { sfx: Sfx; context: FakeContext } {
 afterEach(() => {
   vi.unstubAllGlobals();
   FakeContext.last = null;
+  FakeContext.created = 0;
 });
 
 describe('Sfx', () => {
@@ -113,6 +116,46 @@ describe('Sfx', () => {
     const { sfx, context } = unlocked();
     context.resume = () => Promise.reject(new Error('nekad'));
     await expect(sfx.unlock()).resolves.toBeUndefined();
+  });
+
+  it('unlock tål att anropas hur många gånger som helst', async () => {
+    // Varje tryck och tangent i spelet anropar unlock. Det får aldrig bli fler ljudmotorer
+    // av det, och inga toner (startvisslan spelas bara av den som startar rundan).
+    const { sfx, context } = unlocked();
+    for (let i = 0; i < 50; i++) await sfx.unlock();
+    expect(FakeContext.created).toBe(1);
+    expect(FakeContext.last).toBe(context);
+    expect(context.oscillators).toBe(0);
+
+    // När ljudet väl är igång gör unlock ingenting alls.
+    context.state = 'running';
+    const resumesBefore = context.resumes;
+    for (let i = 0; i < 50; i++) await sfx.unlock();
+    expect(context.resumes).toBe(resumesBefore);
+    expect(FakeContext.created).toBe(1);
+    expect(context.oscillators).toBe(0);
+
+    // Och ljudet fungerar som vanligt efteråt.
+    sfx.play(WON);
+    expect(context.oscillators).toBe(4);
+  });
+
+  it.each(['pointerup', 'touchend', 'click', 'keydown'])('unlockOn väcker ljudet vid %s', (type) => {
+    vi.stubGlobal('AudioContext', FakeContext);
+    const listeners = new Map<string, () => void>();
+    const sfx = new Sfx(fakeDocument());
+    sfx.unlockOn({ addEventListener: (name, listener) => listeners.set(name, listener) });
+    expect(FakeContext.created).toBe(0);
+
+    listeners.get(type)!();
+    expect(FakeContext.created).toBe(1);
+    expect(FakeContext.last!.resumes).toBe(1);
+    // Inget låter av att ljudet väcks.
+    expect(FakeContext.last!.oscillators).toBe(0);
+
+    // Fler händelser ger ingen ny ljudmotor.
+    for (const listener of listeners.values()) listener();
+    expect(FakeContext.created).toBe(1);
   });
 
   it('klarar sig utan AudioContext', async () => {

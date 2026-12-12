@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 // touch.ts importerar en CSS-fil, vilket bara fungerar i webbläsaren.
 vi.mock('../src/input/touch.css', () => ({}));
 
-const { PointerOwner, stickVector } = await import('../src/input/touch');
+const { onPointersLost, PointerOwner, stickVector } = await import('../src/input/touch');
 
 /** Spaken i spelet: 130 px bred med mitten i (100, 500). */
 const RECT = { left: 35, top: 435, width: 130, height: 130 };
@@ -77,5 +77,57 @@ describe('PointerOwner', () => {
     expect(owner.clear()).toBe(0);
     expect(owner.owns(0)).toBe(false);
     expect(owner.take(3)).toBe(true);
+  });
+});
+
+/** Falskt fönster eller dokument: sparar lyssnarna så att testet kan skicka händelser. */
+class FakeTarget {
+  hidden = false;
+  private readonly listeners = new Map<string, Array<() => void>>();
+
+  addEventListener(type: string, listener: () => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  emit(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener();
+  }
+}
+
+describe('onPointersLost', () => {
+  function setup(): { win: FakeTarget; doc: FakeTarget; releases: () => number } {
+    const win = new FakeTarget();
+    const doc = new FakeTarget();
+    let count = 0;
+    onPointersLost(win, doc, () => count++);
+    return { win, doc, releases: () => count };
+  }
+
+  it('släpper när fönstret tappar fokus', () => {
+    const { win, releases } = setup();
+    expect(releases()).toBe(0);
+    win.emit('blur');
+    expect(releases()).toBe(1);
+  });
+
+  it('släpper när sidan blir dold, men inte när den visas igen', () => {
+    const { doc, releases } = setup();
+    doc.hidden = true;
+    doc.emit('visibilitychange');
+    expect(releases()).toBe(1);
+    doc.hidden = false;
+    doc.emit('visibilitychange');
+    expect(releases()).toBe(1);
+  });
+
+  it('en ägd kontroll blir ledig för ett nytt finger', () => {
+    // Så används skyddsnätet av TouchControls: fingret som ägde spaken kom aldrig tillbaka.
+    const win = new FakeTarget();
+    const owner = new PointerOwner();
+    onPointersLost(win, new FakeTarget(), () => owner.clear());
+    owner.take(1);
+    expect(owner.take(2)).toBe(false);
+    win.emit('blur');
+    expect(owner.take(2)).toBe(true);
   });
 });

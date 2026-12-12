@@ -69,6 +69,29 @@ export class PointerOwner {
   }
 }
 
+/** Fönstret, eller något som liknar det, som säger till när det tappar fokus. */
+export interface BlurSource {
+  addEventListener(type: 'blur', listener: () => void): void;
+}
+
+/** Dokumentet, eller något som liknar det, som berättar när sidan blir dold. */
+export interface HiddenSource {
+  readonly hidden: boolean;
+  addEventListener(type: 'visibilitychange', listener: () => void): void;
+}
+
+/**
+ * Skyddsnät för pekare som försvinner. Byter man app eller flik mitt i ett tryck kan det hända
+ * att varken pointerup, pointercancel eller lostpointercapture kommer. Då anropas `release` när
+ * fönstret tappar fokus eller sidan blir dold. Tangentbordet släpper sina tangenter på samma sätt.
+ */
+export function onPointersLost(win: BlurSource, doc: HiddenSource, release: () => void): void {
+  win.addEventListener('blur', release);
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.hidden) release();
+  });
+}
+
 /** Låter elementet följa fingret även utanför sin yta. Går det inte klarar vi oss ändå. */
 function capture(element: HTMLElement, pointerId: number): void {
   try {
@@ -147,22 +170,29 @@ export class TouchControls {
     button.addEventListener('pointercancel', releaseButton);
     button.addEventListener('lostpointercapture', releaseButton);
     button.addEventListener('contextmenu', (event) => event.preventDefault());
+
+    // Utan det här skulle en tappad pekare äga sin kontroll resten av rundan och stänga ute
+    // alla nya fingrar.
+    onPointersLost(window, document, () => this.releaseAll());
   }
 
   show(visible: boolean): void {
     this.visible = visible;
     this.root.hidden = !visible;
-    if (!visible) {
-      // Fingrar som ligger kvar när rundan tar slut ska inte styra något längre.
-      uncapture(this.stick, this.stickOwner.clear());
-      uncapture(this.button, this.buttonOwner.clear());
-      this.setStick(0, 0);
-      this.setAction(false);
-    }
+    // Fingrar som ligger kvar när rundan tar slut ska inte styra något längre.
+    if (!visible) this.releaseAll();
   }
 
   read(): InputState {
     return { moveX: this.moveX, moveZ: this.moveZ, action: this.action };
+  }
+
+  /** Släpper båda kontrollerna, vem som än äger dem, och ställer dem i vila. */
+  private releaseAll(): void {
+    uncapture(this.stick, this.stickOwner.clear());
+    uncapture(this.button, this.buttonOwner.clear());
+    this.setStick(0, 0);
+    this.setAction(false);
   }
 
   private setStick(x: number, z: number): void {

@@ -1,7 +1,8 @@
+import { onPress, type PressTarget } from './press';
+
 /** Det lilla av en knapp som ljudväljaren behöver. Går att testa utan webbläsare. */
-export interface SoundButton {
+export interface SoundButton extends PressTarget {
   textContent: string | null;
-  addEventListener(type: 'click', listener: () => void): void;
 }
 
 /**
@@ -21,7 +22,9 @@ export class SoundSwitch {
   attach(button: SoundButton): void {
     this.buttons.push(button);
     button.textContent = this.label();
-    button.addEventListener('click', () => this.toggle());
+    // onPress, inte bara click: knappen ska gå att trycka på med ett andra finger medan en
+    // tumme ligger kvar på spaken, precis som "Spela igen".
+    onPress(button, () => this.toggle());
   }
 
   private toggle(): void {

@@ -25,6 +25,17 @@ const endRoundSoon = (page: Page) =>
     window.__game!.state.timeLeft = 0.2;
   });
 
+type Box = { x: number; y: number; width: number; height: number };
+
+async function box(locator: Locator): Promise<Box> {
+  const result = await locator.boundingBox();
+  if (!result) throw new Error('elementet syns inte');
+  return result;
+}
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
 test('spelet laddar, startar och figuren går att styra', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -175,17 +186,6 @@ test.describe('när 3D-grafiken inte går att starta', () => {
 test.describe('stående mobil med pekskärm', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  type Box = { x: number; y: number; width: number; height: number };
-
-  async function box(locator: Locator): Promise<Box> {
-    const result = await locator.boundingBox();
-    if (!result) throw new Error('elementet syns inte');
-    return result;
-  }
-
-  const overlaps = (a: Box, b: Box): boolean =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
   test('menyns kort ryms på skärmen', async ({ page }) => {
     await page.goto('/?seed=1');
     const card = await box(page.locator('.screen-card').first());
@@ -267,4 +267,174 @@ test.describe('stående mobil med pekskärm', () => {
     expect(state.player.pos.x).toBe(0);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   });
+
+  test('ljudknappen växlar en gång per tryck, även med en tumme kvar på spaken', async ({ page }) => {
+    await page.goto(SHORT_ROUND);
+    const soundOn = page.getByRole('button', { name: 'Ljud: på' });
+    const soundOff = page.getByRole('button', { name: 'Ljud: av' });
+
+    // Ett vanligt tryck ger både pekarhändelser och ett klick. Ljudet växlar ändå bara en gång.
+    await soundOn.tap();
+    await expect(soundOff).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(soundOff).toBeVisible();
+
+    await playButton(page).tap();
+    const stick = await box(page.locator('.touch-stick'));
+    const thumb = { id: 1, x: stick.x + stick.width / 2 + 30, y: stick.y + stick.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+    await endRoundSoon(page);
+    await expect(againButton(page)).toBeVisible();
+
+    // Tummen ligger kvar. Ett andra finger på ljudknappen ger inget klick i webbläsaren.
+    const sound = await box(soundOff);
+    const finger = { id: 2, x: sound.x + sound.width / 2, y: sound.y + sound.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb, finger] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [finger] });
+    await expect(soundOn).toBeVisible();
+    // Inte två gånger: efter en stund står det fortfarande "på".
+    await page.waitForTimeout(900);
+    await expect(soundOn).toBeVisible();
+
+    // Och en gång till med samma finger växlar tillbaka.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb, finger] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [finger] });
+    await expect(soundOff).toBeVisible();
+    // Ljudknappen startar ingen runda.
+    expect(await phase(page)).toBe('lost');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  });
+
+  test('en tappad pekare släpps när fönstret tappar fokus eller sidan göms', async ({ page }) => {
+    await page.goto('/?seed=1');
+    await playButton(page).tap();
+    await expect(page.locator('.hud-prompt')).toBeVisible();
+
+    const stick = await box(page.locator('.touch-stick'));
+    const button = await box(page.locator('.touch-action'));
+    const middle = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2 };
+    const thumb = { id: 1, x: middle.x + 30, y: middle.y };
+    const finger = { id: 2, x: button.x + button.width / 2, y: button.y + button.height / 2 };
+    const knob = page.locator('.touch-knob');
+    const action = page.locator('.touch-action');
+    const cdp = await page.context().newCDPSession(page);
+
+    // En tumme på spaken och ett finger på GÖR-knappen. Ingen av dem lyfts någonsin.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb, finger] });
+    await expect(action).toHaveClass(/is-down/);
+    await expect(knob).toHaveAttribute('style', /translate/);
+
+    // Fönstret tappar fokus: båda kontrollerna släpper och går till vila.
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(action).not.toHaveClass(/is-down/);
+    await expect(knob).not.toHaveAttribute('style', /translate/);
+    await expect.poll(async () => (await game(page)).action.progress).toBe(0);
+    const stopped = (await game(page)).player.pos.x;
+    await page.waitForTimeout(300);
+    expect((await game(page)).player.pos.x).toBe(stopped);
+
+    // Ett nytt finger kan ta spaken, fast den gamla tummen aldrig lyftes.
+    const other = { id: 3, x: middle.x - 40, y: middle.y };
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [thumb, finger, other],
+    });
+    await expect.poll(async () => (await game(page)).player.pos.x).toBeLessThan(stopped - 0.3);
+
+    // Sidan göms (fliken byts, telefonen låses): samma sak.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(knob).not.toHaveAttribute('style', /translate/);
+    const stoppedAgain = (await game(page)).player.pos.x;
+    await page.waitForTimeout(300);
+    expect((await game(page)).player.pos.x).toBe(stoppedAgain);
+
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  });
 });
+
+// Små skärmar: pratbubblan får aldrig ligga över checklistan, och inget får krocka eller
+// hamna utanför skärmen. Prövas med det värsta fallet: lång bubbla, långt tips och lång
+// handlingsruta på samma gång.
+for (const size of [
+  { width: 320, height: 568 },
+  { width: 667, height: 375 },
+  { width: 568, height: 320 },
+]) {
+  test.describe(`liten skärm med pekskärm, ${size.width}×${size.height}`, () => {
+    test.use({ viewport: size, hasTouch: true, isMobile: true });
+
+    /** Håller kvar ett läge där bubblan, tipset och handlingsrutan syns samtidigt. */
+    const showEverything = (page: Page) =>
+      page.evaluate(() => {
+        const game = window.__game!;
+        const update = game.update.bind(game);
+        game.update = (dt, input) => {
+          const s = game.state;
+          s.timeLeft = 62;
+          s.parent.schedule = [];
+          s.chatty.schedule = [];
+          // Alla duschar upptagna ger det längsta tipset.
+          s.tasks.undress = s.tasks.packTrunk = true;
+          for (const booth of s.showers.booths) {
+            booth.occupant = 'npc';
+            booth.busyLeft = 100;
+          }
+          // Vid hörnet intill dörren står den längsta texten i handlingsrutan.
+          s.sock.found = false;
+          s.sock.searched = s.sock.searched.map(() => false);
+          s.player.pos = { x: -6.3, z: -3.6 };
+          update(dt, input);
+          // Den längsta repliken i spelet, så som den skickas när man letat förgäves.
+          s.events.push({ type: 'searchedEmpty', line: 'Usch, bara Elias svettiga handskar.' });
+        };
+      });
+
+    test('bubblan täcker inte checklistan, och inget krockar eller hamnar utanför', async ({
+      page,
+    }) => {
+      await page.goto('/?seed=1');
+      await playButton(page).tap();
+      await expect(page.locator('.hud-timer')).toBeVisible();
+      await showEverything(page);
+
+      const parts = {
+        klockan: page.locator('.hud-timer'),
+        checklistan: page.locator('.hud-list'),
+        bubblan: page.locator('.hud-bubble'),
+        tipset: page.locator('.hud-hint'),
+        handlingsrutan: page.locator('.hud-prompt'),
+        spaken: page.locator('.touch-stick'),
+        knappen: page.locator('.touch-action'),
+      };
+      await expect(parts.bubblan).toContainText('Usch, bara Elias svettiga handskar.');
+      await expect(parts.tipset).toContainText('Alla duschar är upptagna');
+      await expect(parts.handlingsrutan).toContainText('Leta i hörnet vid dörren');
+      await expect(parts.checklistan.locator('li.is-next')).toHaveText('Duscha');
+      await expect(parts.checklistan).toContainText('Strumpor: 1/2');
+
+      const boxes = new Map<string, Box>();
+      for (const [name, locator] of Object.entries(parts)) {
+        await expect(locator, name).toBeVisible();
+        boxes.set(name, await box(locator));
+      }
+
+      expect(overlaps(boxes.get('bubblan')!, boxes.get('checklistan')!)).toBe(false);
+      const names = [...boxes.keys()];
+      for (const [i, a] of names.entries()) {
+        const first = boxes.get(a)!;
+        expect(first.x, `${a} sticker ut till vänster`).toBeGreaterThanOrEqual(0);
+        expect(first.y, `${a} sticker ut upptill`).toBeGreaterThanOrEqual(0);
+        expect(first.x + first.width, `${a} sticker ut till höger`).toBeLessThanOrEqual(size.width);
+        expect(first.y + first.height, `${a} sticker ut nedtill`).toBeLessThanOrEqual(size.height);
+        for (const b of names.slice(i + 1)) {
+          expect(overlaps(first, boxes.get(b)!), `${a} och ${b} krockar`).toBe(false);
+        }
+      }
+    });
+  });
+}

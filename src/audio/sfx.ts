@@ -26,6 +26,18 @@ export interface VisibilitySource {
   addEventListener(type: 'visibilitychange', listener: () => void): void;
 }
 
+/** Det användaren gör som webbläsare godtar för att släppa fram ljud. */
+const UNLOCK_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+
+/** Dokumentet, eller något som liknar det, där spelarens tryck och tangenter hörs. */
+export interface GestureSource {
+  addEventListener(
+    type: (typeof UNLOCK_EVENTS)[number],
+    listener: () => void,
+    options?: { capture: boolean; passive: boolean },
+  ): void;
+}
+
 /** Enkla ljudeffekter som skapas i kod med Web Audio. Inga ljudfiler behövs. */
 export class Sfx {
   enabled = true;
@@ -48,6 +60,7 @@ export class Sfx {
   /**
    * Webbläsare tillåter ljud först efter ett klick. Anropa från en klickhanterare.
    * Löftet löser ut när ljudet har väckts, eller direkt om det inte går.
+   * Går att anropa hur ofta som helst: det blir aldrig mer än en ljudmotor, och inget låter.
    */
   unlock(): Promise<void> {
     if (this.context === null) {
@@ -58,6 +71,18 @@ export class Sfx {
       }
     }
     return this.resume();
+  }
+
+  /**
+   * Väcker ljudet vid varje tryck och tangent i `source`. Vilken händelse som duger skiljer
+   * mellan webbläsare: på iOS kan det krävas att det sker i en hanterare för touchend eller
+   * click. Därför lyssnar vi på alla och låter unlock avgöra om något behöver göras.
+   */
+  unlockOn(source: GestureSource): void {
+    for (const type of UNLOCK_EVENTS) {
+      // Infångningsfasen, så att ingen annan hanterare kan hinna stoppa händelsen.
+      source.addEventListener(type, () => void this.unlock(), { capture: true, passive: true });
+    }
   }
 
   play(events: readonly GameEvent[]): void {
