@@ -27,6 +27,11 @@ export interface TimingMini {
   needed: number;
   /** Sekunder kvar då inget tryck räknas efter en miss. */
   blocked: number;
+  /**
+   * Sant när ett tryck räknas. Blir falskt vid en träff och sant igen när markören har
+   * lämnat fältet, så att en passage genom fältet ger högst en träff.
+   */
+  armed: boolean;
 }
 
 /** Lagom varmt. */
@@ -77,7 +82,7 @@ export function createAlternate(axis: 'horizontal' | 'vertical', needed: number)
 }
 
 export function createTiming(): TimingMini {
-  return { kind: 'timing', marker: 0, heading: 1, hits: 0, needed: CONFIG.minigames.timing.hits, blocked: 0 };
+  return { kind: 'timing', marker: 0, heading: 1, hits: 0, needed: CONFIG.minigames.timing.hits, blocked: 0, armed: true };
 }
 
 export function createBalance(rng: Rng): BalanceMini {
@@ -171,9 +176,11 @@ function updateTiming(mini: TimingMini, dt: number, pressed: Direction | null): 
   mini.blocked = Math.max(0, mini.blocked - dt);
 
   // Trycket bedöms mot markören så som spelaren såg den, alltså före bildrutans förflyttning.
-  if (pressed === 'down' && mini.hits < mini.needed && mini.blocked <= 0) {
+  // Efter en träff räknas inget tryck (varken träff eller miss) förrän markören har lämnat fältet.
+  if (pressed === 'down' && mini.hits < mini.needed && mini.blocked <= 0 && mini.armed) {
     if (Math.abs(mini.marker - 0.5) <= c.zoneWidth / 2) {
       mini.hits += 1;
+      mini.armed = false;
       events.push('hit');
     } else {
       mini.blocked = c.missBlock;
@@ -183,7 +190,12 @@ function updateTiming(mini: TimingMini, dt: number, pressed: Direction | null): 
 
   // Markören vänder i ändarna och tar med sig sträckan som sköt över, så att läget inte
   // beror på steglängden. Den rör sig även när momentet är klart eller blockerat.
-  let marker = mini.marker + (mini.heading * dt) / c.sweepSeconds;
+  const travel = dt / c.sweepSeconds;
+  // Fältet ligger en bit in från ändarna, så markören lämnar det innan den vänder: den har
+  // varit utanför under bildrutan om den går längre än till fältets kant i färdriktningen.
+  const toEdge = mini.heading * (0.5 - mini.marker) + c.zoneWidth / 2;
+  if (travel > toEdge || toEdge > c.zoneWidth) mini.armed = true;
+  let marker = mini.marker + mini.heading * travel;
   while (marker < 0 || marker > 1) {
     if (marker > 1) {
       marker = 2 - marker;

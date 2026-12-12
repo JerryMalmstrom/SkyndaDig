@@ -167,6 +167,7 @@ describe('timing (pricka)', () => {
       hits: 0,
       needed: M.timing.hits,
       blocked: 0,
+      armed: true,
     });
   });
 
@@ -263,6 +264,47 @@ describe('timing (pricka)', () => {
     expect(mini.blocked).toBe(0);
     waitForZone(mini, true);
     expect(press(mini, 'down')).toEqual(['hit']);
+  });
+
+  it('en passage genom fältet ger högst en träff: nästa tryck räknas först när markören har lämnat fältet', () => {
+    const mini = createTiming();
+    waitForZone(mini, true);
+    expect(press(mini, 'down')).toEqual(['hit']);
+    expect(mini.armed).toBe(false);
+
+    // Fler tryck under samma passage ger varken träff, miss eller blockering.
+    for (let i = 0; i < 3; i++) {
+      wait(mini, 0.02);
+      expect(inTimingZone(mini)).toBe(true);
+      expect(press(mini, 'down')).toEqual([]);
+    }
+    expect(mini.hits).toBe(1);
+    expect(mini.blocked).toBe(0);
+    expect(mini.armed).toBe(false);
+
+    // När markören har lämnat fältet är momentet laddat igen, och nästa passage ger en träff.
+    waitForZone(mini, false);
+    expect(mini.armed).toBe(true);
+    waitForZone(mini, true);
+    expect(press(mini, 'down')).toEqual(['hit']);
+    expect(mini.hits).toBe(2);
+  });
+
+  it('momentet laddas om även när ett långt steg bär markören ut ur fältet och in igen', () => {
+    const mini = createTiming();
+    wait(mini, M.timing.sweepSeconds / 2);
+    expect(press(mini, 'down')).toEqual(['hit']);
+    // Ett helt svep: markören vänder i änden och är tillbaka mitt i fältet.
+    updateMini(mini, M.timing.sweepSeconds, null, null, NO_RNG);
+    expect(inTimingZone(mini)).toBe(true);
+    expect(mini.armed).toBe(true);
+    expect(press(mini, 'down')).toEqual(['hit']);
+  });
+
+  it('en miss laddar inte ur momentet', () => {
+    const mini = createTiming();
+    expect(press(mini, 'down')).toEqual(['miss']);
+    expect(mini.armed).toBe(true);
   });
 
   it('andra riktningar gör ingenting', () => {
@@ -718,8 +760,9 @@ describe('ett klart moment', () => {
         expect(miniProgress(mini)).toBe(1);
       }
       if (mini.kind === 'timing') {
-        // Markören rör sig vidare; allt annat står kvar.
-        expect({ ...mini, marker: 0, heading: 1 }).toEqual({ ...done, marker: 0, heading: 1 });
+        // Markören rör sig vidare, och laddningen följer den; allt annat står kvar.
+        const still = { marker: 0, heading: 1, armed: true };
+        expect({ ...mini, ...still }).toEqual({ ...done, ...still });
       } else {
         expect(mini).toEqual(done);
       }

@@ -70,6 +70,11 @@ export interface TimingMini {
   needed: number;
   /** Sekunder kvar då inget tryck räknas efter en miss. */
   blocked: number;
+  /**
+   * Sant när ett tryck räknas. Blir falskt vid en träff och sant igen när markören har
+   * lämnat fältet, så att en passage genom fältet ger högst en träff.
+   */
+  armed: boolean;
 }
 
 /** Lagom varmt. */
@@ -175,7 +180,7 @@ Rena moduler i simuleringen. Ingenting annat i spelet ändras.
 
 - `directionOf`: ingen riktning om både `|moveX|` och `|moveZ|` är under 0,5 (Shift + pil ger precis 0,5 och ska räknas). Annars den axel som har störst belopp; vid exakt lika vinner den vågräta.
 - `alternate`: ett tryck räknas om det ligger på rätt axel och är `next` (eller om `next` är null). Efter ett räknat tryck blir `next` motsatt riktning. Tryck på fel axel eller samma håll igen räknas inte och ger ingen händelse. Varje räknat tryck ger `step`.
-- `timing`: markören rör sig `1 / sweepSeconds` per sekund och vänder i ändarna utan att tappa tid (överskjutande sträcka följer med). Tryck `down`: om `blocked > 0` händer inget; ligger markören i fältet `0.5 ± zoneWidth / 2` blir det `hit` och `hits` ökar; annars `miss` och `blocked = missBlock`. Andra riktningar gör ingenting. Markören fortsätter röra sig även när momentet är klart eller blockerat.
+- `timing`: markören rör sig `1 / sweepSeconds` per sekund och vänder i ändarna utan att tappa tid (överskjutande sträcka följer med). Tryck `down`: om `blocked > 0` händer inget; ligger markören i fältet `0.5 ± zoneWidth / 2` blir det `hit` och `hits` ökar; annars `miss` och `blocked = missBlock`. Efter en träff är momentet inte laddat (`armed` falskt) förrän markören har lämnat fältet: ett tryck dessförinnan ger varken händelse eller miss, så en passage genom fältet ger högst en träff. Andra riktningar gör ingenting. Markören fortsätter röra sig även när momentet är klart eller blockerat.
 - `balance`: `level` ändras med `drift * driftSpeed * dt` och, om `held` är `left` eller `right`, med `∓/± steerSpeed * dt` (vänster kallare, höger varmare). `level` hålls inom 0–1. `driftLeft` räknas ned; när den når noll dras ett nytt håll (lika chans) och en ny tid i `[driftMin, driftMax)` ur `rng`, och överskjutande tid följer med så att förloppet inte beror på steglängden. `inZone` ökar med `dt` medan `level` ligger i `0.5 ± zoneWidth / 2`. Momentet börjar med `level` 0,5. Ger inga händelser.
 - `sequence`: tryck som är radens nästa pil ger `step` och ökar `index`; när raden är klar ökar `row`, `index` nollställs och det blir dessutom `hit`. Fel pil ger `miss` och `index = 0`. `createSequence` drar `rows × length` pilar ur `rng`; två likadana pilar i rad inom en rad är inte tillåtet (då skulle ett hållet tryck inte räcka, men två tryck åt samma håll kräver att man släpper emellan, vilket är svårt att förstå för spelaren).
 - `miniProgress`: `count / needed`, `hits / needed`, `inZone / needed` respektive `(row + index / length) / rows`, högst 1.
@@ -222,7 +227,7 @@ Rena moduler i simuleringen. Ingenting annat i spelet ändras.
 - Vilket moment en uppgift har: `undress` → `createAlternate('horizontal', undressPresses)`; `packTrunk` → `createTiming()`; `shower` → `createBalance(båsets rng)`; `dry` → `createAlternate('vertical', dryPressesWith/WithoutTowel)`; `dress` → `createSequence(rng)`; `towel`, `grabBag` och sökning → inget moment (`mini: null`, håll in som i dag). Lägg valet i en ren funktion, t.ex. `miniFor(task, state)` i `src/sim/game.ts` eller `minigames.ts`.
 - `dress`-raderna ska vara desamma om momentet avbryts och börjas om under samma runda, och bero bara på rundans frö. Dra dem en gång när rundan byggs (egen generator via `forkRng`) och spara dem i `GameState`.
 - `Game.update` kommer ihåg föregående bildrutas inmatning (nollställs i `start`) och räknar fram `pressedDirection` och `directionOf`.
-- Rörelselås: om ett moment pågick efter förra bildrutan (`action.mini !== null`) och `input.action` är sant, skickas inmatningen till `movePlayer` med `moveX = moveZ = 0`. Annars rör sig spelaren som förut. Spelaren kan alltså inte glida ur räckhåll medan hen spelar ett moment.
+- Rörelselås: om ett moment pågick efter förra bildrutan (`action.mini !== null`) och `input.action` är sant, skickas inmatningen till `movePlayer` med `moveX = moveZ = 0`. Annars rör sig spelaren som förut. Spelaren kan alltså inte glida ur räckhåll medan hen spelar ett moment. Låset ligger kvar efter att momentet har tagit slut, tills riktningen har släppts (inmatningen har varit utan riktning en bildruta) eller knappen har släppts: annars skulle sista tryckets riktning flytta figuren i samma stund som momentet blir klart.
 - I `updateAction`: när målet har ett moment anropas `updateMini`, händelserna läggs i `state.events` som `miniStep`/`miniHit`/`miniMiss`, `progress = miniProgress(mini)`, `duration = 1`, och uppgiften blir klar när framsteget är 1. Håll in-uppgifter fungerar exakt som i dag.
 - Duschen: kallvattnet pausar inte längre. När `tickColdWater` (eller dess ersättare) säger att det kalla vattnet kommer anropas `chill` och händelsen `coldWater` läggs till, en gång per runda som förut. Ta bort pauslogiken (`coldLeft`, `coldPause`) om inget annat behöver den, och uppdatera `src/render/view.ts` som i dag läser `state.showers.coldLeft` för att skaka båset: låt det i stället skaka i 1 s efter `coldWater`-händelsen, eller så länge temperaturen ligger i mätarens kallaste femtedel – välj det enklaste och testa det.
 - Avbrott (knappen släpps, målet byts, bedövning, rundan tar slut) kastar momentet som i dag kastar framsteget.

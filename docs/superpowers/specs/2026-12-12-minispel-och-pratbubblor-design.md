@@ -22,7 +22,8 @@ Inget i det här arbetet ändrar hur figurerna ritas eller kläs.
 **Håll in GÖR-knappen (mellanslag) och använd riktningarna.** Så länge knappen hålls in
 och ett moment pågår står figuren still, och riktningarna (WASD, piltangenter eller
 spaken) går till momentet i stället för till att gå. Släpper man knappen avbryts momentet
-och man kan springa igen. Det är samma regel som i dag ("håll in, släpp för att avbryta"),
+och man kan springa igen. När ett moment blir klart står figuren kvar tills riktningen eller
+knappen har släppts, så att det sista trycket inte får den att springa i väg. Det är samma regel som i dag ("håll in, släpp för att avbryta"),
 så den som vill gömma sig när det knackar släpper bara knappen.
 
 - Framsteget nollställs när momentet avbryts, som i dag.
@@ -38,7 +39,7 @@ så den som vill gömma sig när det knackar släpper bara knappen.
 | Aktivitet | Moment | Regler |
 |---|---|---|
 | Ta av utrustningen | **Kränga** | Tryck vänster och höger omväxlande. Bara ett tryck åt andra hållet än det förra räknas. 12 tryck. Delarna åker av i samma ordning som i dag: hjälm vid 25 %, axelskydd vid 50 %, handskar vid 70 %, resten vid 100 %. |
-| Packa trunken | **Pricka** | En markör sveper fram och tillbaka över en mätare (ett svep tar 0,8 s). Tryck nedåt när markören är i det gröna fältet (30 % av mätaren, mitt på). Tre träffar. En miss ger 0,4 s då inget tryck räknas. |
+| Packa trunken | **Pricka** | En markör sveper fram och tillbaka över en mätare (ett svep tar 0,8 s). Tryck nedåt när markören är i det gröna fältet (30 % av mätaren, mitt på). Tre träffar, högst en per passage genom fältet: efter en träff räknas nästa tryck först när markören har lämnat fältet. En miss ger 0,4 s då inget tryck räknas. |
 | Duscha | **Lagom varmt** | Temperaturen visas på en mätare och glider av sig själv åt ett håll som byts då och då. Vänster och höger (hållna) skjuter den tillbaka. Duschen går framåt bara medan temperaturen är i det gröna fältet (mittersta 40 %). 6 s i fältet krävs. Kallvattnet (hindret) blir ett hopp till mätarens kalla ände i stället för en paus. |
 | Torka sig | **Gnugga** | Tryck upp och ned omväxlande. 8 tryck med handduk, 20 utan. |
 | Klä på sig | **Rätt ordning** | Tre rader med tre pilar var: byxor, tröja, skor. Tryck radens pilar i ordning. Fel pil: raden börjar om. Pilarna slumpas per runda ur rundans frö. Byxorna kommer på när rad 1 är klar, tröjan (och då handduken av) när rad 2 är klar, skorna när rad 3 är klar. |

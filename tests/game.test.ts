@@ -940,6 +940,69 @@ describe('Game: moment', () => {
     expect(s.action.mini).toBeNull();
   });
 
+  it('figuren rycker inte till när momentet blir klart: rörelsen är låst tills riktningen eller knappen släpps', () => {
+    const game = at('undress');
+    const s = game.state;
+    const start = { ...s.player.pos };
+    game.update(DT, holding(null));
+    alternate(game, CONFIG.minigames.undressPresses - 1);
+    const mini = s.action.mini;
+    const last = mini?.kind === 'alternate' ? mini.next! : 'left';
+
+    // Sista trycket gör momentet klart, och spelaren håller kvar både riktningen och knappen.
+    game.update(DT, holding(last));
+    expect(s.tasks.undress).toBe(true);
+    expect(s.action.mini).toBeNull();
+    for (let i = 0; i < 0.5 / DT; i++) {
+      game.update(DT, holding(last));
+      expect(s.player.pos).toEqual(start);
+      expect(s.player.moving).toBe(false);
+    }
+
+    // Släpper riktningen en bildruta och trycker den igen: nu går figuren.
+    game.update(DT, holding(null));
+    expect(s.player.pos).toEqual(start);
+    // (Bara några steg: en bit bort börjar nästa uppgift, och den låser rörelsen igen.)
+    for (let i = 0; i < 4; i++) game.update(DT, holding(last));
+    expect(Math.abs(s.player.pos.x - start.x)).toBeGreaterThan(0.2);
+  });
+
+  it('efter ett klart moment räcker det att släppa knappen för att kunna gå, även med riktningen kvar', () => {
+    const game = at('undress');
+    const s = game.state;
+    const start = { ...s.player.pos };
+    game.update(DT, holding(null));
+    alternate(game, CONFIG.minigames.undressPresses - 1);
+    const mini = s.action.mini;
+    const last = mini?.kind === 'alternate' ? mini.next! : 'left';
+    game.update(DT, holding(last));
+    expect(s.tasks.undress).toBe(true);
+    for (let i = 0; i < 5; i++) game.update(DT, holding(last));
+    expect(s.player.pos).toEqual(start);
+
+    for (let i = 0; i < 10; i++) game.update(DT, { ...MOVES[last], action: false });
+    expect(Math.abs(s.player.pos.x - start.x)).toBeGreaterThan(0.4);
+  });
+
+  it('låset från en runda följer inte med till nästa', () => {
+    const game = at('undress');
+    game.update(DT, holding(null));
+    alternate(game, CONFIG.minigames.undressPresses - 1);
+    const mini = game.state.action.mini;
+    const last = mini?.kind === 'alternate' ? mini.next! : 'left';
+    game.update(DT, holding(last));
+    game.update(DT, holding(last));
+
+    game.start(1);
+    game.state.puddles.puddles = [];
+    game.state.player.pos = { x: 0, z: 0 };
+    const start = { ...game.state.player.pos };
+    // Ingenting går att göra mitt i rummet, så riktningen flyttar figuren fast knappen är inne.
+    expect(findAction(game.state)).toBeNull();
+    for (let i = 0; i < 10; i++) game.update(DT, holding(last));
+    expect(Math.abs(game.state.player.pos.x - start.x)).toBeGreaterThan(0.4);
+  });
+
   it('släppt knapp avbryter momentet och framsteget börjar om', () => {
     const game = at('dress');
     const s = game.state;

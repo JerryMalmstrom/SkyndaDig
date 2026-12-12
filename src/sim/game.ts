@@ -228,6 +228,12 @@ export class Game {
   private chattyRng: Rng;
   /** Förra bildrutans inmatning: ett riktningstryck är skillnaden mellan två bildrutor. */
   private lastInput: InputState = NO_INPUT;
+  /**
+   * Rörelsen är låst: ett moment pågår, eller har just pågått och spelaren håller fortfarande
+   * både knappen och en riktning. Annars skulle sista tryckets riktning flytta figuren i
+   * samma stund som momentet blir klart.
+   */
+  private moveLocked = false;
 
   constructor() {
     const rng = createRng(1);
@@ -252,6 +258,7 @@ export class Game {
     // Dras sist, så att hindren och replikerna är desamma som före momenten för samma frö.
     this.state.dressRows = createSequence(forkRng(rng)).rows;
     this.lastInput = NO_INPUT;
+    this.moveLocked = false;
     this.state.events.push({ type: 'started' });
   }
 
@@ -278,9 +285,12 @@ export class Game {
     tickStun(p, dt);
     s.slipImmune = Math.max(0, s.slipImmune - dt);
     // Medan ett moment pågår och knappen hålls in går riktningarna till momentet, och
-    // spelaren står still. Annars skulle hen glida ur räckhåll medan hen spelar.
-    const locked = s.action.mini !== null && input.action;
-    movePlayer(p, locked ? { ...input, moveX: 0, moveZ: 0 } : input, dt);
+    // spelaren står still. Annars skulle hen glida ur räckhåll medan hen spelar. Låset
+    // ligger kvar efter momentet tills riktningen eller knappen har släppts.
+    if (!input.action) this.moveLocked = false;
+    else if (s.action.mini !== null) this.moveLocked = true;
+    else if (directionOf(input) === null) this.moveLocked = false;
+    movePlayer(p, this.moveLocked ? { ...input, moveX: 0, moveZ: 0 } : input, dt);
 
     if (p.running && s.slipImmune <= 0 && onPuddle(s.puddles, p.pos)) {
       stunPlayer(p, 'slip', CONFIG.puddles.slipSeconds);
