@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { Game, findAction, type GameEvent } from '../src/sim/game';
 import { guideHint, guideTarget } from '../src/sim/guide';
-import { BAG, BOOTH_STATIONS, DOOR, HIDING_SPOTS, SPOT, TRUNK } from '../src/sim/layout';
+import {
+  BAG,
+  BOOTH_STATIONS,
+  DOOR,
+  HIDING_SPOTS,
+  PLAYER_START,
+  SPOT,
+  TRUNK,
+} from '../src/sim/layout';
+import { isBoothFree } from '../src/sim/obstacles/showers';
 import { NO_INPUT, type Vec2 } from '../src/sim/types';
 
 const DT = 1 / 60;
@@ -19,7 +28,8 @@ function calmGame(): Game {
   for (const booth of s.showers.booths) {
     booth.occupant = 'none';
     booth.busyLeft = 0;
-    booth.freeFor = -1e9; // ingen lagkamrat hinner ta båset under testet
+    booth.freeFor = 0;
+    booth.takeIn = Infinity; // ingen lagkamrat tar båset förrän testet själv bestämmer det
   }
   s.sock.found = true;
   return game;
@@ -80,13 +90,33 @@ describe('Game: start och klocka', () => {
     expect(a.state.puddles).toEqual(b.state.puddles);
     expect(a.state.parent.schedule).toEqual(b.state.parent.schedule);
     expect(a.state.sock.hiddenAt).toBe(b.state.sock.hiddenAt);
-    expect(a.state.showers).toEqual(b.state.showers);
+    // Båsens slumpgeneratorer är funktioner och jämförs genom vad de ger.
+    const plain = (game: Game): unknown => ({
+      ...game.state.showers,
+      booths: game.state.showers.booths.map(({ rng, ...rest }) => ({ ...rest, next: rng.next() })),
+    });
+    expect(plain(a)).toEqual(plain(b));
   });
 
   it('begränsar långa bilder till maxDt', () => {
     const game = calmGame();
     game.update(5, NO_INPUT);
     expect(game.state.timeLeft).toBeCloseTo(CONFIG.roundSeconds - CONFIG.maxDt);
+  });
+
+  it('tål skräpvärden som dt utan att tillståndet förstörs', () => {
+    const game = calmGame();
+    const s = game.state;
+    for (const bad of [Number.NaN, -1, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]) {
+      game.update(bad, { moveX: 1, moveZ: 0, action: true });
+      expect(s.timeLeft).toBe(CONFIG.roundSeconds);
+      expect(s.elapsed).toBe(0);
+      expect(s.player.pos).toEqual(PLAYER_START);
+      expect(s.action.progress).toBe(0);
+    }
+    game.update(DT, NO_INPUT);
+    expect(s.timeLeft).toBeCloseTo(CONFIG.roundSeconds - DT);
+    expect(s.elapsed).toBeCloseTo(DT);
   });
 
   it('förlorar när tiden tar slut', () => {
@@ -316,7 +346,8 @@ describe('Game: duscharna', () => {
   it('ett upptaget bås går inte att använda', () => {
     const game = readyToShower();
     const s = game.state;
-    s.showers.booths[2] = { occupant: 'npc', busyLeft: 100, freeFor: 0 };
+    s.showers.booths[2].occupant = 'npc';
+    s.showers.booths[2].busyLeft = 100;
     hold(game, CONFIG.tasks.shower + 1);
     expect(s.tasks.shower).toBe(false);
     expect(s.player.inBooth).toBeNull();
@@ -338,6 +369,26 @@ describe('Game: duscharna', () => {
     expect(s.tasks.shower).toBe(false);
   });
 
+  it('fortsätter duscha i sitt bås även om ett närmare bås blir ledigt', () => {
+    const game = readyToShower();
+    const s = game.state;
+    // Spelaren står närmast bås 0, men det är upptaget, så hen tar bås 1.
+    s.player.pos = { x: BOOTH_STATIONS[0].x, z: -2.6 };
+    s.showers.booths[0].occupant = 'npc';
+    s.showers.booths[0].busyLeft = 1.5;
+    hold(game, 1);
+    expect(s.player.inBooth).toBe(1);
+    const before = s.action.progress;
+    expect(before).toBeGreaterThan(0.9);
+
+    hold(game, 1); // under tiden blir bås 0 ledigt
+    expect(isBoothFree(s.showers, 0)).toBe(true);
+    expect(s.player.inBooth).toBe(1);
+    expect(s.showers.booths[1].occupant).toBe('player');
+    expect(s.action.progress).toBeGreaterThan(before + 0.9);
+    expect(findAction(s)).toMatchObject({ kind: 'task', task: 'shower', booth: 1 });
+  });
+
   it('det går inte att duscha innan trunken är packad', () => {
     const game = readyToShower();
     game.state.tasks.packTrunk = false;
@@ -355,6 +406,91 @@ describe('Game: duscharna', () => {
     expect(s.tasks.shower).toBe(false);
     hold(game, CONFIG.showers.coldPause);
     expect(s.tasks.shower).toBe(true);
+  });
+});
+
+describe('Game: samma frö oavsett bildfrekvens', () => {
+  const SECONDS = 60;
+  const TOLERANCE = 0.05;
+
+  interface Stamp {
+    t: number;
+    what: string;
+  }
+
+  interface Trace {
+    /** Per bås: när det bytte läge och till vad. */
+    booths: Stamp[][];
+    knocks: Stamp[];
+    parentCatches: Stamp[];
+    chattyCatches: Stamp[];
+    /** Bås-beläggningen vid varje hel sekund. */
+    perSecond: string[][];
+  }
+
+  /** Kör en runda utan inmatning och antecknar vad hindren gör och när. */
+  function trace(seed: number, fps: number): Trace {
+    const game = new Game();
+    game.start(seed);
+    const s = game.state;
+    const result: Trace = {
+      booths: s.showers.booths.map(() => []),
+      knocks: [],
+      parentCatches: [],
+      chattyCatches: [],
+      perSecond: [],
+    };
+    for (let i = 1; i <= fps * SECONDS; i++) {
+      const before = s.showers.booths.map((b) => b.occupant);
+      game.update(1 / fps, NO_INPUT);
+      const t = i / fps;
+      s.showers.booths.forEach((b, j) => {
+        if (b.occupant !== before[j]) result.booths[j].push({ t, what: b.occupant });
+      });
+      for (const event of s.events) {
+        if (event.type === 'parentKnock') result.knocks.push({ t, what: 'knock' });
+        if (event.type === 'caught') {
+          const list = event.by === 'parent' ? result.parentCatches : result.chattyCatches;
+          list.push({ t, what: event.line });
+        }
+      }
+      if (i % fps === 0) result.perSecond.push(s.showers.booths.map((b) => b.occupant));
+    }
+    expect(s.phase).toBe('playing');
+    return result;
+  }
+
+  function expectSameStamps(actual: Stamp[], expected: Stamp[]): void {
+    expect(actual.map((e) => e.what)).toEqual(expected.map((e) => e.what));
+    expected.forEach((e, i) => {
+      expect(Math.abs(actual[i].t - e.t)).toBeLessThanOrEqual(TOLERANCE);
+    });
+  }
+
+  // Med frö 56 hinner föräldern och pratkvarnen fram inom samma bild, i olika ordning
+  // beroende på bildfrekvensen. Replikerna ska ändå bli desamma.
+  it.each([1, 2, 3, 42, 56, 123, 2026])('frö %i ger samma runda på 60 och 120 Hz', (seed) => {
+    const slow = trace(seed, 60);
+    const fast = trace(seed, 120);
+
+    slow.booths.forEach((stamps, booth) => expectSameStamps(fast.booths[booth], stamps));
+    expectSameStamps(fast.knocks, slow.knocks);
+    expectSameStamps(fast.parentCatches, slow.parentCatches);
+    expectSameStamps(fast.chattyCatches, slow.chattyCatches);
+
+    // Beläggningen är densamma vid varje hel sekund, utom precis kring ett byte.
+    slow.perSecond.forEach((occupants, i) => {
+      const second = i + 1;
+      occupants.forEach((occupant, booth) => {
+        const changing = slow.booths[booth].some((e) => Math.abs(e.t - second) <= TOLERANCE);
+        if (!changing) expect(fast.perSecond[i][booth]).toBe(occupant);
+      });
+    });
+
+    // Rundan ska ha innehållit det som jämförs.
+    expect(slow.booths.flat().length).toBeGreaterThan(0);
+    expect(slow.knocks.length).toBeGreaterThan(0);
+    expect(slow.parentCatches.length + slow.chattyCatches.length).toBeGreaterThan(0);
   });
 });
 

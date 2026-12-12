@@ -91,6 +91,16 @@ export function targetLabel(target: ActionTarget): string {
 /** Det närmaste som spelaren kan göra där hen står, eller null. */
 export function findAction(s: GameState): ActionTarget | null {
   const can = (task: TaskId): boolean => canStartTask(task, s.tasks, s.sock.found);
+
+  // Den som redan står i ett bås duschar klart där, även om ett närmare bås blir ledigt.
+  const own = s.player.inBooth;
+  if (own !== null && can('shower')) {
+    const pos = BOOTH_STATIONS[own];
+    if (dist(s.player.pos, pos) <= CONFIG.player.interactRange) {
+      return { kind: 'task', task: 'shower', pos, booth: own };
+    }
+  }
+
   const candidates: ActionTarget[] = [];
 
   const spotTask = SPOT_TASKS.find(can);
@@ -143,19 +153,31 @@ function buildState(seed: number, phase: Phase, rng: Rng): GameState {
   };
 }
 
+/** En egen slumpgenerator som inte påverkas av hur många tal andra drar. */
+function forkRng(rng: Rng): Rng {
+  return createRng(rng.int(0, 0x7fffffff));
+}
+
 export class Game {
   state: GameState;
-  private rng: Rng;
+  // Föräldern och pratkvarnen har var sin slump för replikerna. Annars skulle replikerna
+  // bero på vem som råkar hinna fram först, och det kan skilja mellan bildfrekvenser.
+  private parentRng: Rng;
+  private chattyRng: Rng;
 
   constructor() {
-    this.rng = createRng(1);
-    this.state = buildState(1, 'menu', this.rng);
+    const rng = createRng(1);
+    this.state = buildState(1, 'menu', rng);
+    this.parentRng = forkRng(rng);
+    this.chattyRng = forkRng(rng);
   }
 
   /** Startar en ny runda. Samma frö ger samma hinder. */
   start(seed: number): void {
-    this.rng = createRng(seed);
-    this.state = buildState(seed, 'playing', this.rng);
+    const rng = createRng(seed);
+    this.state = buildState(seed, 'playing', rng);
+    this.parentRng = forkRng(rng);
+    this.chattyRng = forkRng(rng);
     this.state.events.push({ type: 'started' });
   }
 
@@ -164,7 +186,8 @@ export class Game {
     s.events = [];
     if (s.phase !== 'playing') return;
 
-    const dt = Math.min(rawDt, CONFIG.maxDt);
+    // Skräpvärden (negativt, NaN, oändligt) räknas som ingen tid alls.
+    const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, CONFIG.maxDt) : 0;
     s.elapsed += dt;
     s.timeLeft = Math.max(0, s.timeLeft - dt);
     if (s.timeLeft <= 0) {
@@ -186,9 +209,9 @@ export class Game {
       s.events.push({ type: 'slipped' });
     }
 
-    updateShowers(s.showers, dt, this.rng);
+    updateShowers(s.showers, dt);
 
-    const parentEvent = updateParent(s.parent, dt, s.elapsed, p.pos, this.rng);
+    const parentEvent = updateParent(s.parent, dt, s.elapsed, p.pos, this.parentRng);
     if (parentEvent?.type === 'knock') s.events.push({ type: 'parentKnock' });
     if (parentEvent?.type === 'caught') {
       stunPlayer(p, 'talk', CONFIG.parent.stun);
@@ -196,7 +219,14 @@ export class Game {
       s.events.push({ type: 'caught', by: 'parent', line: parentEvent.line });
     }
 
-    const chattyEvent = updateChatty(s.chatty, dt, s.elapsed, p.pos, p.inBooth !== null, this.rng);
+    const chattyEvent = updateChatty(
+      s.chatty,
+      dt,
+      s.elapsed,
+      p.pos,
+      p.inBooth !== null,
+      this.chattyRng,
+    );
     if (chattyEvent) {
       stunPlayer(p, 'talk', CONFIG.chatty.stun);
       s.events.push({ type: 'caught', by: 'chatty', line: chattyEvent.line });
