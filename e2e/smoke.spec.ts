@@ -247,7 +247,7 @@ test.describe('när 3D-bilden startar men förblir tom', () => {
   });
 });
 
-test.describe('diagnossidan och sätten att visa 3D-bilden', () => {
+test.describe('diagnossidan och grafiklägena', () => {
   const REPORT = '.diagnosis pre';
 
   /** Färgerna på en rad i rapporten, t.ex. "Färger (r,g,b,alfa) i ytan sedd som bild: 1,2,3,255 | 4,5,6,255". */
@@ -271,7 +271,7 @@ test.describe('diagnossidan och sätten att visa 3D-bilden', () => {
     await expect(page.locator('.diagnosis')).toHaveCount(0);
   });
 
-  for (const mode of ['full', 'enkel', 'bevara', 'opak', 'kopia']) {
+  for (const mode of ['full', 'enkel']) {
     test(`grafikläget ${mode} visar rummet, och rapporten säger det`, async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -280,8 +280,8 @@ test.describe('diagnossidan och sätten att visa 3D-bilden', () => {
       await expect(page.locator(REPORT)).toContainText('WebGL-kontext förlorad: false');
       expect(showsRoom(await colors(page, 'Färger (r,g,b,alfa) som WebGL ritade'))).toBe(true);
       expect(showsRoom(await colors(page, 'Färger (r,g,b,alfa) i ytan sedd som bild'))).toBe(true);
-      // Fem länkar, en per sätt, och den som används är markerad.
-      await expect(page.locator('.diagnosis a')).toHaveCount(5);
+      // En länk per grafikläge, och det som används är markerat.
+      await expect(page.locator('.diagnosis a')).toHaveCount(2);
       await expect(page.locator('.diagnosis a', { hasText: '▶' })).toHaveCount(1);
       // Spelet går fortfarande att starta i det här läget.
       await playButton(page).click();
@@ -295,10 +295,10 @@ test.describe('diagnossidan och sätten att visa 3D-bilden', () => {
 
   test('länkarna byter grafikläge och stannar på diagnossidan', async ({ page }) => {
     await page.goto('/?seed=1&diagnos=1');
-    await page.getByRole('link', { name: 'Enkel + kopia till 2D-yta' }).click();
+    await page.getByRole('link', { name: 'Enkel grafik' }).click();
     await expect(page).toHaveURL(/diagnos=1/);
-    await expect(page).toHaveURL(/grafik=kopia/);
-    await expect(page.locator(REPORT)).toContainText('Grafikläge: kopia');
+    await expect(page).toHaveURL(/grafik=enkel/);
+    await expect(page.locator(REPORT)).toContainText('Grafikläge: enkel');
   });
 });
 

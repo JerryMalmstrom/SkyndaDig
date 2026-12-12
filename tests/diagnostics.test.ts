@@ -77,18 +77,18 @@ describe('blankNotice', () => {
 });
 
 describe('variantLinks', () => {
-  it('ger en länk per sätt att visa bilden och markerar det som används nu', () => {
+  it('ger en länk per grafikläge och markerar det som används nu', () => {
     const links = variantLinks('?seed=3&diagnos=1&grafik=enkel');
-    expect(links.map((link) => link.mode)).toEqual(['full', 'enkel', 'bevara', 'opak', 'kopia']);
+    expect(links.map((link) => link.mode)).toEqual(['full', 'enkel']);
     expect(links.filter((link) => link.current).map((link) => link.mode)).toEqual(['enkel']);
-    expect(links.find((link) => link.mode === 'kopia')?.href).toBe('?seed=3&diagnos=1&grafik=kopia');
+    expect(links.find((link) => link.mode === 'enkel')?.href).toBe('?seed=3&diagnos=1&grafik=enkel');
     // Vanlig grafik har ingen grafik-parameter alls.
     expect(links.find((link) => link.mode === 'full')?.href).toBe('?seed=3&diagnos=1');
   });
 
   it('lägger till diagnos=1 så att man stannar kvar på diagnossidan', () => {
-    expect(variantLinks('').find((link) => link.mode === 'bevara')?.href).toBe(
-      '?diagnos=1&grafik=bevara',
+    expect(variantLinks('').find((link) => link.mode === 'enkel')?.href).toBe(
+      '?diagnos=1&grafik=enkel',
     );
   });
 });

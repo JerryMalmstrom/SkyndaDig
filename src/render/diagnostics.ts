@@ -2,22 +2,15 @@
 // ritar ändå ingenting. Då ska spelaren få en begriplig rad i stället för en tom ruta.
 
 /**
- * Sätt att visa 3D-bilden (?grafik=…). `full` är vanlig grafik och `enkel` stänger av
- * skuggor och kantutjämning. De tre sista är enkel grafik plus ett annat sätt att lämna
- * bilden till webbläsaren, för datorer där bilden ritas men ändå inte syns:
- * `bevara` behåller bilden mellan bildrutorna, `opak` använder en yta utan genomskinlighet
- * (Three.js ber annars alltid om en genomskinlig) och `kopia` ritar i en dold yta och
- * kopierar bilden till en vanlig 2D-yta.
+ * Grafiklägen (?grafik=…). `full` är vanlig grafik och `enkel` stänger av skuggor och
+ * kantutjämning, för datorer där den vanliga 3D-bilden går långsamt.
  */
-export const GRAPHICS_MODES = ['full', 'enkel', 'bevara', 'opak', 'kopia'] as const;
+export const GRAPHICS_MODES = ['full', 'enkel'] as const;
 export type GraphicsMode = (typeof GRAPHICS_MODES)[number];
 
 const MODE_LABELS: Record<GraphicsMode, string> = {
   full: 'Vanlig grafik',
   enkel: 'Enkel grafik',
-  bevara: 'Enkel + bevarad bild',
-  opak: 'Enkel + ogenomskinlig yta',
-  kopia: 'Enkel + kopia till 2D-yta',
 };
 
 /** Tolkar värdet i ?grafik=. Okända värden ger vanlig grafik. */
@@ -95,7 +88,7 @@ export interface VariantLink {
   current: boolean;
 }
 
-/** Länkar till diagnossidan med vart och ett av sätten att visa bilden. */
+/** Länkar till diagnossidan med vart och ett av grafiklägena. */
 export function variantLinks(search: string): VariantLink[] {
   const current = toGraphicsMode(new URLSearchParams(search).get('grafik'));
   return GRAPHICS_MODES.map((mode) => {

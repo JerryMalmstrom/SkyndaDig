@@ -87,25 +87,7 @@ export function placeCamera(camera: THREE.PerspectiveCamera, aspect: number): vo
 
 export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'full'): SceneContext {
   const simple = mode !== 'full';
-  // I läget `kopia` ritar WebGL i en yta som aldrig visas. Bilden kopieras sedan till
-  // den synliga ytan som en vanlig 2D-bild. Det kringgår webbläsare som ritar 3D-bilden
-  // men inte får fram den på skärmen.
-  // `willReadFrequently` ger en 2D-yta som ligger i vanligt minne i stället för på
-  // grafikkortet. Den visas då samma väg som en vanlig bild på en webbsida.
-  const copyTo = mode === 'kopia' ? canvas.getContext('2d', { willReadFrequently: true }) : null;
-  const glCanvas = copyTo ? document.createElement('canvas') : canvas;
-  // Three.js ber alltid om en genomskinlig yta. I läget `opak` skapar vi ytan själva,
-  // utan genomskinlighet, så att webbläsaren kan visa den som en vanlig tät bild.
-  const opaque =
-    mode === 'opak'
-      ? glCanvas.getContext('webgl2', { alpha: false, antialias: false, stencil: false })
-      : null;
-  const renderer = new THREE.WebGLRenderer({
-    canvas: glCanvas,
-    ...(opaque ? { context: opaque } : {}),
-    antialias: !simple,
-    preserveDrawingBuffer: mode === 'bevara',
-  });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !simple });
   renderer.setPixelRatio(simple ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = !simple;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -131,22 +113,13 @@ export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'ful
   const resize = (): void => {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    renderer.setSize(width, height, glCanvas === canvas);
-    if (glCanvas !== canvas) {
-      canvas.width = width;
-      canvas.height = height;
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-    }
+    renderer.setSize(width, height);
     placeCamera(camera, width / height);
   };
   window.addEventListener('resize', resize);
   resize();
 
-  const render = (): void => {
-    renderer.render(scene, camera);
-    copyTo?.drawImage(glCanvas, 0, 0, canvas.width, canvas.height);
-  };
+  const render = (): void => renderer.render(scene, camera);
 
   type Rgba = [number, number, number, number];
 

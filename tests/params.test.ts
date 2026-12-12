@@ -91,16 +91,16 @@ describe('parseGraphics', () => {
   });
 });
 
-describe('parseGraphics, sätt att visa bilden för felsökning', () => {
-  it.each(['bevara', 'opak', 'kopia'] as const)('känner igen ?grafik=%s', (mode) => {
-    expect(parseGraphics(`?grafik=${mode}`)).toBe(mode);
+describe('parseGraphics, borttagna felsökningslägen', () => {
+  it.each(['bevara', 'opak', 'kopia'])('?grafik=%s ger vanlig grafik', (mode) => {
+    expect(parseGraphics(`?grafik=${mode}`)).toBe('full');
   });
 });
 
 describe('parseDiagnose', () => {
   it('är på med ?diagnos=1 och annars av', () => {
     expect(parseDiagnose('?diagnos=1')).toBe(true);
-    expect(parseDiagnose('?seed=3&diagnos=1&grafik=kopia')).toBe(true);
+    expect(parseDiagnose('?seed=3&diagnos=1&grafik=enkel')).toBe(true);
     expect(parseDiagnose('')).toBe(false);
     expect(parseDiagnose('?diagnos=0')).toBe(false);
     expect(parseDiagnose('?diagnos=')).toBe(false);

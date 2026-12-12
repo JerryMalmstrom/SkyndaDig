@@ -35,8 +35,7 @@ export function parseRoundSeconds(search: string, fallback: number = CONFIG.roun
 
 /**
  * Grafikläget ur adressen. `?grafik=enkel` stänger av skuggor och kantutjämning, för
- * datorer där den vanliga 3D-bilden inte går att rita eller går för långsamt. Övriga
- * värden (`bevara`, `alfa`, `kopia`) är till för felsökning, se diagnossidan.
+ * datorer där den vanliga 3D-bilden inte går att rita eller går för långsamt.
  */
 export function parseGraphics(search: string): GraphicsMode {
   return toGraphicsMode(new URLSearchParams(search).get('grafik'));
