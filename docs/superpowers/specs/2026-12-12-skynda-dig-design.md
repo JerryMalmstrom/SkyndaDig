@@ -124,7 +124,7 @@ hindren testbara. Fröet kan anges med `?seed=123` i adressen, annars slumpas de
 - Föräldern dyker upp i dörren två gånger per runda vid slumpade tidpunkter mellan sekund 10
   och 70, minst 25 sekunder isär.
 - Först knackar det: ett utropstecken visas vid dörren i 2 sekunder.
-- Föräldern står sedan kvar i 8 sekunder och ser en kon in i rummet (35° åt varje håll,
+- Föräldern står sedan kvar i 8 sekunder och ser en kon in i rummet (33° åt varje håll,
   9 meter). Duschdelen ligger bakom en skiljevägg och syns inte, och hörnen bredvid dörren
   ligger utanför konen. Den som står precis vid dörren syns alltid.
 - Om spelaren syns fastnar hen i 3 sekunder medan föräldern säger något slumpat

@@ -77,6 +77,20 @@ describe('showers', () => {
     }
   });
 
+  it('planerar kallvattnet inom fönstret i konfigurationen', () => {
+    const c = CONFIG.showers;
+    expect([c.coldAtMin, c.coldAtMax]).toEqual([0.3, 0.7]);
+    let planned = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const s = initShowers(createRng(seed));
+      expect(s.coldAt).toBeGreaterThanOrEqual(c.coldAtMin);
+      expect(s.coldAt).toBeLessThan(c.coldAtMax);
+      if (s.coldPlanned) planned++;
+    }
+    expect(planned / 200).toBeGreaterThan(c.coldChance - 0.12);
+    expect(planned / 200).toBeLessThan(c.coldChance + 0.12);
+  });
+
   it('ett bås blir ledigt när lagkamraten är klar', () => {
     const s = allFree();
     occupy(s, 0, 1);

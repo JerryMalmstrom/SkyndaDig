@@ -36,9 +36,6 @@ export function initParent(rng: Rng): ParentState {
   };
 }
 
-/** Den som står så här nära föräldern syns alltid, oavsett riktning. */
-const CLOSE_RANGE = 1.2;
-
 /** Föräldern står i dörren och tittar in i rummet (+x). Duschdelen syns inte. */
 export function parentSees(pos: Vec2): boolean {
   if (pos.x >= SHOWER_ZONE_X) return false;
@@ -46,7 +43,7 @@ export function parentSees(pos: Vec2): boolean {
   const dz = pos.z - PARENT_POS.z;
   const distance = Math.hypot(dx, dz);
   if (distance > CONFIG.parent.coneRange) return false;
-  if (distance < CLOSE_RANGE) return true;
+  if (distance < CONFIG.parent.closeRange) return true;
   const angle = Math.atan2(Math.abs(dz), dx);
   return angle <= (CONFIG.parent.coneHalfAngleDeg * Math.PI) / 180;
 }

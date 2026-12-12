@@ -1,6 +1,7 @@
 import type { ActionTarget, GameEvent, GameState } from '../sim/game';
 import { targetLabel } from '../sim/game';
 import { guideHint } from '../sim/guide';
+import { wholeSeconds } from '../sim/scoring';
 import { nextRequiredTask, TASK_LABELS, TASK_ORDER, type TaskId } from '../sim/tasks';
 import './hud.css';
 
@@ -8,7 +9,7 @@ const BUBBLE_SECONDS = 3;
 const LOW_TIME_SECONDS = 15;
 
 export function formatTime(seconds: number): string {
-  const whole = Math.max(0, Math.ceil(seconds));
+  const whole = wholeSeconds(seconds);
   const minutes = Math.floor(whole / 60);
   return `${minutes}:${String(whole % 60).padStart(2, '0')}`;
 }

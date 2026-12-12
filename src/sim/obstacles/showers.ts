@@ -53,7 +53,7 @@ export function initShowers(rng: Rng): ShowersState {
   return {
     booths,
     coldPlanned: rng.chance(c.coldChance),
-    coldAt: rng.range(0.3, 0.7),
+    coldAt: rng.range(c.coldAtMin, c.coldAtMax),
     coldLeft: 0,
     coldDone: false,
   };

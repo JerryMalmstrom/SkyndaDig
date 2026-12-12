@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { DOOR, SPOT } from '../src/sim/layout';
+import { DOOR, PARENT_POS, ROOM, SPOT } from '../src/sim/layout';
 import {
   initParent,
   PARENT_LINES,
@@ -46,6 +46,34 @@ describe('parentSees', () => {
   it('ser inte hörnet bredvid dörren', () => {
     expect(parentSees({ x: -6, z: -4 })).toBe(false);
     expect(parentSees({ x: -6, z: 4 })).toBe(false);
+  });
+
+  it('synfältet håller sig innanför rummets väggar', () => {
+    const c = CONFIG.parent;
+    const reach = c.coneRange * Math.sin((c.coneHalfAngleDeg * Math.PI) / 180);
+    expect(PARENT_POS.z + reach).toBeLessThanOrEqual(ROOM.maxZ);
+    expect(PARENT_POS.z - reach).toBeGreaterThanOrEqual(ROOM.minZ);
+  });
+
+  it('ser 32° åt sidan men inte 34°', () => {
+    const at = (degrees: number, distance: number): Vec2 => ({
+      x: PARENT_POS.x + distance * Math.cos((degrees * Math.PI) / 180),
+      z: PARENT_POS.z + distance * Math.sin((degrees * Math.PI) / 180),
+    });
+    expect(parentSees(at(32, 5))).toBe(true);
+    expect(parentSees(at(-32, 5))).toBe(true);
+    expect(parentSees(at(34, 5))).toBe(false);
+    expect(parentSees(at(-34, 5))).toBe(false);
+  });
+
+  it('ser åt alla håll inom closeRange men inte strax utanför', () => {
+    const near = CONFIG.parent.closeRange - 0.05;
+    const far = CONFIG.parent.closeRange + 0.05;
+    expect(CONFIG.parent.closeRange).toBe(1.2);
+    expect(parentSees({ x: PARENT_POS.x, z: near })).toBe(true);
+    expect(parentSees({ x: PARENT_POS.x, z: -near })).toBe(true);
+    expect(parentSees({ x: PARENT_POS.x, z: far })).toBe(false);
+    expect(parentSees({ x: PARENT_POS.x, z: -far })).toBe(false);
   });
 
   it('ser inte in i duschdelen eller längre än räckvidden', () => {

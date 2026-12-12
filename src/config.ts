@@ -32,6 +32,9 @@ export const CONFIG = {
     npcTimeMax: 15,
     coldChance: 0.4,
     coldPause: 2,
+    // Andel av duschen (0–1) där vattnet tidigast och senast blir kallt.
+    coldAtMin: 0.3,
+    coldAtMax: 0.7,
   },
   sock: { searchSeconds: 1 },
   parent: {
@@ -42,8 +45,11 @@ export const CONFIG = {
     warning: 2,
     stay: 8,
     stun: 3,
-    coneHalfAngleDeg: 35,
+    // 9 m · sin 33° = 4,90 m, så synfältet håller sig innanför väggarna (z = ±5).
+    coneHalfAngleDeg: 33,
     coneRange: 9,
+    // Den som står så här nära föräldern syns alltid, oavsett riktning.
+    closeRange: 1.2,
   },
   chatty: {
     visits: 2,
