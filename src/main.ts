@@ -15,6 +15,7 @@ import { findAction, Game } from './sim/game';
 import { computeScore } from './sim/scoring';
 import { REQUIRED_TASKS } from './sim/tasks';
 import './ui/base.css';
+import { Bubbles } from './ui/bubbles';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { parseDiagnose, parseGraphics, parseRoundSeconds, pickSeed } from './ui/params';
@@ -54,6 +55,8 @@ function boot(): void {
   const view = new GameView(context.scene);
   const keyboard = new Keyboard(window);
   const touchDevice = isTouchDevice();
+  // Bubblorna skapas först, så att klockan, handlingsrutan och kontrollerna ritas ovanpå dem.
+  const bubbles = new Bubbles(ui);
   const touch = touchDevice ? new TouchControls(ui) : null;
   const hud = new Hud(ui, touch !== null);
   const sfx = new Sfx();
@@ -68,6 +71,7 @@ function boot(): void {
     if (game.state.phase === 'playing') return;
     game.start(pickSeed(search), roundSeconds);
     view.reset(game.state);
+    bubbles.clear();
     menu.hide();
     result.hide();
     hud.show(true);
@@ -86,6 +90,7 @@ function boot(): void {
     const score = computeScore(game.stats());
     const newBest = saveBest(store, score.points);
     hud.show(false);
+    bubbles.clear();
     touch?.show(false);
     result.show({
       won: game.state.phase === 'won',
@@ -124,6 +129,8 @@ function boot(): void {
       game.update(dt, touch ? combineInputs(keys, touch.read()) : keys);
       sfx.play(game.state.events);
       hud.update(game.state, findAction(game.state), seconds);
+      // Bubblorna får rundans händelser och följer talarna på skärmen.
+      bubbles.update(game.state, seconds, context.toScreen);
       if (game.state.events.some((event) => event.type === 'won' || event.type === 'lost')) {
         endRound();
       }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ROOM_BOUNDS } from '../src/render/room';
-import { FIT_MARGIN, placeCamera } from '../src/render/scene';
+import { CAMERA_TARGET, FIT_MARGIN, placeCamera, projectToScreen } from '../src/render/scene';
 
 // Bildformat (bredd / höjd) från stående mobil till mycket bred skärm. 1,37 är ett vanligt
 // webbläsarfönster med utvecklarverktygen öppna – där klipptes väggarna tidigare.
@@ -51,5 +51,61 @@ describe('kameran', () => {
       expect(depth).toBeGreaterThan(camera.near);
       expect(depth).toBeLessThan(camera.far);
     }
+  });
+});
+
+describe('projectToScreen: världspunkt till bildpunkter i fönstret', () => {
+  const T = CAMERA_TARGET;
+
+  it.each([
+    [1280, 720],
+    [390, 844],
+  ])('kamerans mål hamnar mitt i fönstret (%i×%i)', (width, height) => {
+    const point = projectToScreen(cameraFor(width / height), width, height, T.x, T.y, T.z);
+    expect(point.x).toBeCloseTo(width / 2, 6);
+    expect(point.y).toBeCloseTo(height / 2, 6);
+    expect(point.visible).toBe(true);
+  });
+
+  it('en punkt till höger i rummet hamnar till höger, en högre upp hamnar högre upp', () => {
+    const camera = cameraFor(1280 / 720);
+    const middle = projectToScreen(camera, 1280, 720, 0, 0, 0);
+    const right = projectToScreen(camera, 1280, 720, 5, 0, 0);
+    const left = projectToScreen(camera, 1280, 720, -5, 0, 0);
+    expect(right.x).toBeGreaterThan(middle.x + 100);
+    expect(left.x).toBeLessThan(middle.x - 100);
+    expect(right.y).toBeCloseTo(middle.y, 6);
+    // Skärmens y växer nedåt: det som är högt upp i rummet har lägre y.
+    expect(projectToScreen(camera, 1280, 720, 0, 2, 0).y).toBeLessThan(middle.y - 20);
+    // Och det som är närmare kameran (söderut) ligger längre ned i bilden.
+    expect(projectToScreen(camera, 1280, 720, 0, 0, 4).y).toBeGreaterThan(middle.y + 20);
+  });
+
+  it('fönstrets storlek skalar resultatet', () => {
+    const camera = cameraFor(16 / 9);
+    const small = projectToScreen(camera, 640, 360, 4, 1.9, -2);
+    const large = projectToScreen(camera, 1280, 720, 4, 1.9, -2);
+    expect(large.x).toBeCloseTo(small.x * 2, 6);
+    expect(large.y).toBeCloseTo(small.y * 2, 6);
+  });
+
+  it('hela rummet hamnar innanför fönstret', () => {
+    for (const [width, height] of [[1280, 720], [390, 844]]) {
+      const camera = cameraFor(width / height);
+      for (const corner of corners()) {
+        const point = projectToScreen(camera, width, height, corner.x, corner.y, corner.z);
+        expect(point.visible).toBe(true);
+        expect(point.x).toBeGreaterThanOrEqual(0);
+        expect(point.x).toBeLessThanOrEqual(width);
+        expect(point.y).toBeGreaterThanOrEqual(0);
+        expect(point.y).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it('en punkt bakom kameran syns inte', () => {
+    const camera = cameraFor(16 / 9);
+    const behind = camera.position.clone().multiplyScalar(2).sub(T);
+    expect(projectToScreen(camera, 1280, 720, behind.x, behind.y, behind.z).visible).toBe(false);
   });
 });

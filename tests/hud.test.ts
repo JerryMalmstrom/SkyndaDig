@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/hud.css', () => ({}));
 vi.mock('../src/ui/minigame.css', () => ({}));
 
-const { bubbleFor, formatTime, promptMini } = await import('../src/ui/hud');
+const { formatTime, promptMini } = await import('../src/ui/hud');
 const { computeScore } = await import('../src/sim/scoring');
 const { Game, findAction } = await import('../src/sim/game');
 const { BOOTH_STATIONS, TRUNK } = await import('../src/sim/layout');
@@ -34,30 +34,6 @@ describe('klockan och poängen', () => {
 
   it('visar jämna sekunder utan att hoppa upp ett steg av flyttalsbrus', () => {
     expect(formatTime(30 + 1e-12)).toBe('0:30');
-  });
-});
-
-describe('bubbleFor', () => {
-  it('visar vem som pratar', () => {
-    expect(bubbleFor({ type: 'caught', by: 'parent', line: 'Har du druckit vatten?' })).toEqual({
-      speaker: 'Förälder',
-      text: 'Har du druckit vatten?',
-    });
-    expect(bubbleFor({ type: 'caught', by: 'chatty', line: 'Såg du mitt mål?!' })?.speaker).toBe(
-      'Lagkamrat',
-    );
-  });
-
-  it('visar kommentaren från ett tomt gömställe', () => {
-    expect(bubbleFor({ type: 'searchedEmpty', line: 'Bara en gammal tejprulle.' })?.text).toBe(
-      'Bara en gammal tejprulle.',
-    );
-  });
-
-  it('visar ingen bubbla för händelser utan text', () => {
-    expect(bubbleFor({ type: 'started' })).toBeNull();
-    expect(bubbleFor({ type: 'taskDone', task: 'undress' })).toBeNull();
-    expect(bubbleFor({ type: 'won' })).toBeNull();
   });
 });
 

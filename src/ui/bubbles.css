@@ -1,0 +1,57 @@
+/*
+ * Pratbubblorna ligger i ett eget lager över 3D-vyn och fångar aldrig klick. Lagret läggs först
+ * i #ui (se bubbles.ts), så klockan, handlingsrutan och touchkontrollerna ritas ovanpå och
+ * skyms aldrig av en bubbla. Checklistan ligger under bubblorna (z-index i hud.css).
+ */
+.bubbles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Läget sätts med transform från bubbles.ts, räknat från fönstrets övre vänstra hörn. */
+.bubble {
+  --tail-x: 50%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+}
+
+.bubble[hidden] {
+  display: none;
+}
+
+/* Spetsen: en trekant under bubblan som pekar ned mot den som pratar. 10 px hög. */
+.bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--tail-x);
+  margin-left: -9px;
+  border: 9px solid transparent;
+  border-top: 10px solid #ffffff;
+  border-bottom: 0;
+}
+
+/* Smala skärmar: lite mindre text, men aldrig under 15 px. */
+@media (max-width: 640px) {
+  .bubble {
+    max-width: min(220px, calc(100vw - 16px));
+    padding: 7px 12px;
+    font-size: 15px;
+  }
+}

@@ -1,4 +1,4 @@
-import type { ActionTarget, GameEvent, GameState } from '../sim/game';
+import type { ActionTarget, GameState } from '../sim/game';
 import { targetKey, targetLabel } from '../sim/game';
 import { guideHint } from '../sim/guide';
 import type { MiniState } from '../sim/minigames';
@@ -7,33 +7,12 @@ import { nextRequiredTask, TASK_LABELS, TASK_ORDER, type TaskId } from '../sim/t
 import './hud.css';
 import { describeMini, InstructionTutor, MiniPanel, previewMini } from './minigame';
 
-const BUBBLE_SECONDS = 3;
 const LOW_TIME_SECONDS = 15;
 
 export function formatTime(seconds: number): string {
   const whole = wholeSeconds(seconds);
   const minutes = Math.floor(whole / 60);
   return `${minutes}:${String(whole % 60).padStart(2, '0')}`;
-}
-
-/** Text och avsändare för pratbubblan, eller null om händelsen inte ska visas. */
-export function bubbleFor(event: GameEvent): { speaker: string; text: string } | null {
-  switch (event.type) {
-    case 'caught':
-      return { speaker: event.by === 'parent' ? 'Förälder' : 'Lagkamrat', text: event.line };
-    case 'coldWater':
-      return { speaker: 'Du', text: 'Brr! Kallt!' };
-    case 'slipped':
-      return { speaker: 'Du', text: 'Hoppsan! Halt golv!' };
-    case 'sockFound':
-      return { speaker: 'Du', text: 'Där är strumpan!' };
-    case 'searchedEmpty':
-      return { speaker: 'Du', text: event.line };
-    case 'parentKnock':
-      return { speaker: 'Dörren', text: 'Knack, knack!' };
-    default:
-      return null;
-  }
 }
 
 /**
@@ -51,13 +30,12 @@ export function promptMini(
   return { mini: previewMini(prompt, state), active: false };
 }
 
-/** Klocka, checklista, handlingsruta med moment, tips och pratbubblor ovanpå 3D-vyn. */
+/** Klocka, checklista, handlingsruta med moment och tips ovanpå 3D-vyn. Pratbubblorna finns i bubbles.ts. */
 export class Hud {
   private readonly root: HTMLElement;
   private readonly timer: HTMLElement;
   private readonly items = new Map<TaskId, HTMLElement>();
   private readonly sock: HTMLElement;
-  private readonly bubble: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly ring: HTMLElement;
@@ -68,7 +46,6 @@ export class Hud {
   /** Rundan som visas: en ny runda har ett nytt tillstånd, och då är instruktionerna nya igen. */
   private round: GameState | null = null;
   private lastNow = 0;
-  private bubbleUntil = 0;
 
   constructor(parent: HTMLElement, touch: boolean) {
     this.touch = touch;
@@ -79,7 +56,6 @@ export class Hud {
     this.root.innerHTML = `
       <div class="hud-timer">0:00</div>
       <ul class="hud-list"></ul>
-      <div class="hud-bubble" hidden></div>
       <div class="hud-hint" hidden></div>
       <div class="hud-prompt" hidden>
         <div class="hud-ring"></div>
@@ -89,7 +65,6 @@ export class Hud {
     parent.appendChild(this.root);
 
     this.timer = this.root.querySelector('.hud-timer')!;
-    this.bubble = this.root.querySelector('.hud-bubble')!;
     this.hint = this.root.querySelector('.hud-hint')!;
     this.prompt = this.root.querySelector('.hud-prompt')!;
     this.ring = this.root.querySelector('.hud-ring')!;
@@ -111,7 +86,6 @@ export class Hud {
 
   show(visible: boolean): void {
     this.root.hidden = !visible;
-    if (!visible) this.bubble.hidden = true;
   }
 
   /** `prompt` är det spelaren kan göra just nu, `now` är klockan i sekunder. */
@@ -132,18 +106,6 @@ export class Hud {
       item.classList.toggle('is-next', task === next);
     }
     this.sock.textContent = `Strumpor: ${state.sock.found ? 2 : 1}/2`;
-
-    for (const event of state.events) {
-      const bubble = bubbleFor(event);
-      if (!bubble) continue;
-      this.bubble.replaceChildren();
-      const speaker = document.createElement('small');
-      speaker.textContent = bubble.speaker;
-      this.bubble.append(speaker, bubble.text);
-      this.bubble.hidden = false;
-      this.bubbleUntil = now + BUBBLE_SECONDS;
-    }
-    if (now > this.bubbleUntil) this.bubble.hidden = true;
 
     const hint = guideHint(state);
     this.hint.hidden = hint === null;

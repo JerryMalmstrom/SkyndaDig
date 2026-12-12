@@ -510,9 +510,10 @@ test.describe('stående mobil med pekskärm', () => {
   });
 });
 
-// Små skärmar: pratbubblan får aldrig ligga över checklistan, och inget får krocka eller
-// hamna utanför skärmen. Prövas med det värsta fallet: lång bubbla, långt tips och lång
-// handlingsruta på samma gång.
+// Små skärmar: inget i gränssnittet får krocka eller hamna utanför skärmen. Prövas med det
+// värsta fallet: lång bubbla, långt tips och lång handlingsruta på samma gång. Pratbubblan
+// följer figuren och ligger i ett eget lager under handlingsrutan och kontrollerna: den ska
+// hålla sig innanför skärmen, men får ligga över rummet och checklistan.
 for (const size of [
   { width: 320, height: 568 },
   { width: 667, height: 375 },
@@ -547,7 +548,7 @@ for (const size of [
         };
       });
 
-    test('bubblan täcker inte checklistan, och inget krockar eller hamnar utanför', async ({
+    test('inget krockar eller hamnar utanför, och bubblan håller sig innanför skärmen', async ({
       page,
     }) => {
       await page.goto('/?seed=1');
@@ -558,13 +559,18 @@ for (const size of [
       const parts = {
         klockan: page.locator('.hud-timer'),
         checklistan: page.locator('.hud-list'),
-        bubblan: page.locator('.hud-bubble'),
         tipset: page.locator('.hud-hint'),
         handlingsrutan: page.locator('.hud-prompt'),
         spaken: page.locator('.touch-stick'),
         knappen: page.locator('.touch-action'),
       };
-      await expect(parts.bubblan).toContainText('Usch, bara Elias svettiga handskar.');
+      const bubble = page.locator('.bubble--player');
+      await expect(bubble).toHaveText('Usch, bara Elias svettiga handskar.');
+      const bubbleBox = await box(bubble);
+      expect(bubbleBox.x).toBeGreaterThanOrEqual(0);
+      expect(bubbleBox.y).toBeGreaterThanOrEqual(0);
+      expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(size.width);
+      expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(size.height);
       await expect(parts.tipset).toContainText('Alla duschar är upptagna');
       await expect(parts.handlingsrutan).toContainText('Leta i hörnet vid dörren');
       await expect(parts.checklistan.locator('li.is-next')).toHaveText('Duscha');
@@ -576,7 +582,6 @@ for (const size of [
         boxes.set(name, await box(locator));
       }
 
-      expect(overlaps(boxes.get('bubblan')!, boxes.get('checklistan')!)).toBe(false);
       const names = [...boxes.keys()];
       for (const [i, a] of names.entries()) {
         const first = boxes.get(a)!;

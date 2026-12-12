@@ -14,6 +14,11 @@ export interface SceneContext {
   renderer: THREE.WebGLRenderer;
   resize(): void;
   render(): void;
+  /**
+   * Var en punkt i rummet hamnar i fönstret, i CSS-bildpunkter från övre vänstra hörnet.
+   * `visible` är falskt för en punkt bakom kameran.
+   */
+  toScreen(x: number, y: number, z: number): ScreenPoint;
   /** Ritar en bild och kontrollerar om något av rummet syns. Sant betyder tom bild. */
   looksBlank(): boolean;
   /** Grafikkort och läge, för felsökning. */
@@ -22,11 +27,19 @@ export interface SceneContext {
   diagnose(): ReportLine[];
 }
 
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
 const BACKGROUND = 0x1e293b;
 
 const FOV = 30;
 /** Punkten i rummet som kameran tittar på. */
 const TARGET = new THREE.Vector3(0, 0.6, 0);
+/** Kamerans mål, för tester. */
+export const CAMERA_TARGET: Readonly<{ x: number; y: number; z: number }> = TARGET;
 /** Riktning från målet upp mot kameran: snett ovanifrån, från sydsidan. */
 const VIEW_DIRECTION = new THREE.Vector3(0, 1, 0.72).normalize();
 /** Så stor del av bilden (från mitten till kanten) som rummet får fylla. */
@@ -85,6 +98,31 @@ export function placeCamera(camera: THREE.PerspectiveCamera, aspect: number): vo
   camera.updateMatrixWorld();
 }
 
+const scratch = new THREE.Vector3();
+
+/**
+ * Var världspunkten (x, y, z) hamnar i ett fönster som är `width` × `height` CSS-bildpunkter,
+ * sett genom `camera` (ställd med `placeCamera`). `visible` är falskt för en punkt bakom kameran.
+ */
+export function projectToScreen(
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  z: number,
+): ScreenPoint {
+  // Framför kameran är djupet negativt i kamerans egna koordinater.
+  const visible = scratch.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z < 0;
+  scratch.set(x, y, z).project(camera);
+  return {
+    x: ((scratch.x + 1) / 2) * width,
+    // Skärmens y växer nedåt, kamerans uppåt.
+    y: ((1 - scratch.y) / 2) * height,
+    visible,
+  };
+}
+
 export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'full'): SceneContext {
   const simple = mode !== 'full';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !simple });
@@ -120,6 +158,9 @@ export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'ful
   resize();
 
   const render = (): void => renderer.render(scene, camera);
+
+  const toScreen = (x: number, y: number, z: number): ScreenPoint =>
+    projectToScreen(camera, window.innerWidth, window.innerHeight, x, y, z);
 
   type Rgba = [number, number, number, number];
 
@@ -203,5 +244,5 @@ export function createScene(canvas: HTMLCanvasElement, mode: GraphicsMode = 'ful
     ];
   };
 
-  return { scene, camera, renderer, resize, render, looksBlank, describe, diagnose };
+  return { scene, camera, renderer, resize, render, toScreen, looksBlank, describe, diagnose };
 }
