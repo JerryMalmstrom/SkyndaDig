@@ -18,6 +18,7 @@ import {
   towelSafe,
   TOWEL_MAX_HIP,
   TOWEL_MAX_LEAN,
+  TOWEL_MIN_BODY_Y,
   WALK_RATE,
   walkPose,
   type Pose,
@@ -198,7 +199,23 @@ describe('towelSafe', () => {
   });
 
   it('ändrar inte en pose som redan ryms', () => {
-    const calm = pose({ hipL: 0.1, lean: 0.05 });
+    const calm = pose({ hipL: 0.1, lean: 0.05, bodyY: -0.05 });
     expect(towelSafe(calm)).toEqual(calm);
+  });
+
+  it('låter inte figuren sjunka ned i golvet, men väl lyfta från det', () => {
+    expect(towelSafe(pose({ bodyY: -0.32 })).bodyY).toBe(TOWEL_MIN_BODY_Y);
+    expect(TOWEL_MIN_BODY_Y).toBe(-0.1);
+    expect(towelSafe(pose({ bodyY: TOWEL_MIN_BODY_Y })).bodyY).toBe(TOWEL_MIN_BODY_Y);
+    // Uppåt är det fritt: halkningen lyfter kroppen när den ligger på rygg.
+    expect(towelSafe(pose({ bodyY: 0.2 })).bodyY).toBe(0.2);
+  });
+
+  it('ingen pose i handduk hukar djupare än gränsen', () => {
+    for (const [name, p] of samples()) {
+      expect(towelSafe(p).bodyY, name).toBeGreaterThanOrEqual(TOWEL_MIN_BODY_Y);
+    }
+    // Letandet hukar djupast, och är skälet till gränsen.
+    expect(activityPose('search', 0.5, 0).bodyY).toBeLessThan(TOWEL_MIN_BODY_Y);
   });
 });

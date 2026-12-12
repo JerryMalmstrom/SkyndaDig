@@ -412,15 +412,21 @@ export function activityPose(kind: ActivityKind, progress: number, time: number)
 /** Största höftvinkel och lutning som ryms innanför handduken. */
 export const TOWEL_MAX_HIP = 0.2;
 export const TOWEL_MAX_LEAN = 0.1;
+/**
+ * Så djupt figuren får huka i handduk. Med raka höfter kan benen inte vika sig under kroppen,
+ * så en djupare hukning (som när den letar) skulle sänka fötterna ned i golvet.
+ */
+export const TOWEL_MIN_BODY_Y = -0.1;
 
 /**
  * Gör om en pose så att bål och lår håller sig innanför handduken: små steg, nästan rak
- * rygg och ingen vridning i midjan. Armar, knän och huvud rör sig fritt.
+ * rygg, ingen vridning i midjan och ingen djup hukning. Armar, knän och huvud rör sig fritt.
  */
 export function towelSafe(p: Pose): Pose {
   const limit = (value: number, max: number): number => Math.min(max, Math.max(-max, value));
   return {
     ...p,
+    bodyY: Math.max(TOWEL_MIN_BODY_Y, p.bodyY),
     hipL: limit(p.hipL, TOWEL_MAX_HIP),
     hipR: limit(p.hipR, TOWEL_MAX_HIP),
     lean: limit(p.lean, TOWEL_MAX_LEAN),
