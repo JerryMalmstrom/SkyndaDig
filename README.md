@@ -21,7 +21,16 @@ npm run dev
 | Gå försiktigt | Håll Shift | Dra spaken lite grann |
 | Göra saker | Håll mellanslag eller E | Håll knappen till höger |
 
-Lägg till `?seed=123` i adressen för att spela samma runda igen.
+På en dator med pekskärm fungerar båda sätten samtidigt.
+
+## Adressparametrar
+
+| Parameter | Vad den gör |
+|---|---|
+| `?seed=123` | Spelar en bestämd runda. Samma frö ger samma hinder. Rundans frö står längst ned på resultatskärmen ("Runda nr 123"), så att en runda går att spela om. |
+| `?tid=60` | Rundans längd i hela sekunder (10–600) i stället för 90. Till för provspelning, balansering och snabba tester. Ogiltiga värden ger den vanliga längden. |
+
+Parametrarna går att kombinera: `?seed=123&tid=60`.
 
 ## Kommandon
 
@@ -31,8 +40,39 @@ Lägg till `?seed=123` i adressen för att spela samma runda igen.
 | `npm test` | Kör enhetstesterna för spellogiken |
 | `npm run typecheck` | Kontrollerar typerna |
 | `npm run build` | Bygger spelet till mappen `dist` |
-| `npm run e2e` | Bygger och kör röktestet i en riktig webbläsare |
-| `npm run screenshot` | Tar skärmbilder till mappen `screenshots` (kräver att `npm run preview -- --port 4173` körs samtidigt) |
+| `npm run e2e` | Bygger och kör röktestet i en riktig webbläsare (se nedan) |
+| `npm run screenshot` | Tar skärmbilder till mappen `screenshots` (se nedan) |
+
+### Röktestet
+
+`npm run e2e` bygger spelet själv, startar en förhandsvisning på port 4173 och stänger den efteråt.
+Porten måste vara ledig: körs redan något där avbryts testet med ett felmeddelande, så att det
+aldrig råkar testa ett gammalt bygge.
+
+På en ny dator behöver webbläsaren som testet använder hämtas en gång först:
+
+```bash
+npx playwright install chromium
+```
+
+### Skärmbilder
+
+Skärmbildsskriptet bygger inte själv och startar ingen server. Bygg först och låt
+förhandsvisningen vara igång i ett annat fönster medan skriptet körs:
+
+```bash
+npm run build
+npm run preview -- --port 4173 --strictPort   # låt stå igång
+npm run screenshot                            # i ett annat fönster
+```
+
+Stäng förhandsvisningen efteråt, annars är port 4173 upptagen nästa gång `npm run e2e` körs.
+
+## Publicering
+
+Spelet publiceras på GitHub Pages av arbetsflödet i `.github/workflows/deploy.yml` när något
+läggs på grenen `main`. Det fungerar först när Pages är inställt i repot på GitHub, vilket görs
+en gång: **Settings → Pages → Source: GitHub Actions**.
 
 ## Så är koden uppdelad
 

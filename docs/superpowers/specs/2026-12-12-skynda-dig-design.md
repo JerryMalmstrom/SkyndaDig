@@ -87,7 +87,8 @@ tydlig läxa andra rundan.
 
 ### 4.4 Poäng
 
-- 10 poäng per hel sekund kvar.
+- 10 poäng per sekund kvar på klockan. Tiden avrundas uppåt, så poängen och stjärnorna
+  räknas på samma tal som klockan visar.
 - +100 om man torkade sig med handduk.
 - +100 om man aldrig halkade.
 - +100 om man aldrig fastnade hos föräldern.
@@ -101,6 +102,9 @@ balanseringen kan justeras utan att röra logiken.
 
 Alla hinder styrs av en slumpgenerator med frö (seed). Samma frö ger samma runda, vilket gör
 hindren testbara. Fröet kan anges med `?seed=123` i adressen, annars slumpas det.
+Rundans frö visas diskret på resultatskärmen ("Runda nr 123"), så att en runda går att spela om.
+Rundans längd kan anges med `?tid=60` i adressen (hela sekunder, 10–600) för provspelning,
+balansering och snabba tester; annars gäller längden i `src/config.ts`.
 Det är avsiktligt att duschens slump inte beror på bildfrekvensen, så att samma frö ger
 samma hinder på alla skärmar.
 

@@ -14,7 +14,9 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: true,
+    // Aldrig en server som redan körs: den kan visa ett gammalt bygge. Är porten upptagen
+    // säger Playwright ifrån i stället för att testa fel kod.
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

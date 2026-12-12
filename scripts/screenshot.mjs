@@ -16,15 +16,16 @@ const browser = await chromium.launch({
 
 /** Klickar på Spela. Returnerar false om menyn inte är byggd ännu. */
 async function startRound(page) {
-  const play = page.getByRole('button', { name: 'Spela' });
+  const play = page.getByRole('button', { name: 'Spela', exact: true });
   if ((await play.count()) === 0) return false;
   await play.click();
   await page.waitForTimeout(600);
   return true;
 }
 
-async function capture(name, viewport, prepare) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+/** `device` är extra inställningar för sidan, t.ex. pekskärm. */
+async function capture(name, viewport, prepare, device = {}) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1, ...device });
   page.on('pageerror', (error) => console.error(`[${name}] ${error.message}`));
   await page.goto(URL);
   await page.waitForTimeout(800);
@@ -56,6 +57,10 @@ await capture('3-hinder', desktop, async (page) => {
   await page.waitForTimeout(300);
   return true;
 });
-await capture('4-mobil', { width: 390, height: 844 }, startRound);
+// Som en telefon, med pekskärm. Annars visas varken spaken eller GÖR-knappen i bilden.
+await capture('4-mobil', { width: 390, height: 844 }, startRound, {
+  hasTouch: true,
+  isMobile: true,
+});
 
 await browser.close();

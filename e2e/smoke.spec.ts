@@ -1,4 +1,29 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+/** En kort runda (?tid=10) så att testerna hinner se den ta slut. */
+const SHORT_ROUND = '/?seed=1&tid=10';
+
+/** Det testerna behöver veta om spelets tillstånd. */
+const game = (page: Page) =>
+  page.evaluate(() => {
+    const s = window.__game!.state;
+    return {
+      phase: s.phase,
+      timeLeft: s.timeLeft,
+      player: { pos: { ...s.player.pos } },
+      action: { ...s.action },
+    };
+  });
+const phase = (page: Page) => page.evaluate(() => window.__game!.state.phase);
+const playButton = (page: Page): Locator =>
+  page.getByRole('button', { name: 'Spela', exact: true });
+const againButton = (page: Page): Locator => page.getByRole('button', { name: 'Spela igen' });
+
+/** Låter klockan gå ut strax, för tester som inte handlar om själva väntan. */
+const endRoundSoon = (page: Page) =>
+  page.evaluate(() => {
+    window.__game!.state.timeLeft = 0.2;
+  });
 
 test('spelet laddar, startar och figuren går att styra', async ({ page }) => {
   const errors: string[] = [];
@@ -10,27 +35,236 @@ test('spelet laddar, startar och figuren går att styra', async ({ page }) => {
   await page.goto('/?seed=1');
   await expect(page.getByRole('heading', { name: 'Skynda dig!' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Spela' }).click();
+  await playButton(page).click();
   await expect(page.locator('.hud-timer')).toBeVisible();
   await expect(page.locator('.hud-list li.is-next')).toHaveText('Ta av utrustningen');
 
-  const xBefore = await page.evaluate(() => (window as any).__game.state.player.pos.x);
+  const xBefore = (await game(page)).player.pos.x;
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(600);
+  await expect.poll(async () => (await game(page)).player.pos.x).toBeGreaterThan(xBefore + 0.5);
   await page.keyboard.up('KeyD');
-  const xAfter = await page.evaluate(() => (window as any).__game.state.player.pos.x);
-  expect(xAfter).toBeGreaterThan(xBefore + 0.5);
 
   expect(errors).toEqual([]);
 });
 
 test('en uppgift går att utföra med mellanslag', async ({ page }) => {
   await page.goto('/?seed=1');
-  await page.getByRole('button', { name: 'Spela' }).click();
+  await playButton(page).click();
 
   await expect(page.locator('.hud-prompt')).toBeVisible();
   await page.keyboard.down('Space');
   await expect(page.locator('.hud-list li').first()).toHaveClass(/is-done/, { timeout: 8000 });
   await page.keyboard.up('Space');
   await expect(page.locator('.hud-list li.is-next')).toHaveText('Packa trunken');
+});
+
+test('menyn går att starta från tangentbordet', async ({ page }) => {
+  await page.goto(SHORT_ROUND);
+  await expect(playButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => phase(page)).toBe('playing');
+  // Knappen syns inte längre och ska inte ha kvar fokus.
+  await expect(playButton(page)).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+});
+
+test('tiden tar slut, förlusten visas och Spela igen startar en ny runda', async ({ page }) => {
+  await page.goto(SHORT_ROUND);
+  await expect(page.getByText('bilen går om 10 sekunder')).toBeVisible();
+  await playButton(page).click();
+  await expect(page.locator('.hud-timer')).toHaveText(/^0:(10|09)$/);
+
+  await expect(page.getByRole('heading', { name: 'Bilen åkte utan dig!' })).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(await phase(page)).toBe('lost');
+  await expect(page.getByText('Du hann med 0 av 7 uppgifter')).toBeVisible();
+  await expect(page.getByText('Runda nr 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.hud-timer')).toBeHidden();
+  await expect(againButton(page)).toBeFocused();
+
+  await againButton(page).click();
+  await expect(againButton(page)).toBeHidden();
+  const state = await game(page);
+  expect(state.phase).toBe('playing');
+  expect(state.timeLeft).toBeGreaterThan(9);
+  expect(state.timeLeft).toBeLessThanOrEqual(10);
+  await expect(page.locator('.hud-timer')).toBeVisible();
+});
+
+test('Mellanslag som hålls in över rundans slut startar inte en ny runda', async ({ page }) => {
+  await page.goto(SHORT_ROUND);
+  await playButton(page).click();
+
+  await page.keyboard.down('Space');
+  await expect(againButton(page)).toBeVisible({ timeout: 15_000 });
+  await expect(againButton(page)).toBeFocused();
+  // Tangenten hålls fortfarande in: webbläsaren upprepar den mot knappen som nu har fokus.
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+
+  // Ge en felaktig omstart tid att hända innan vi tittar.
+  await page.waitForTimeout(400);
+  expect(await phase(page)).toBe('lost');
+  await expect(againButton(page)).toBeVisible();
+
+  // Ett nytt tryck på Mellanslag startar däremot nästa runda.
+  await page.keyboard.press('Space');
+  await expect.poll(() => phase(page)).toBe('playing');
+  await expect(againButton(page)).toBeHidden();
+});
+
+test('Enter på resultatskärmen startar en ny runda', async ({ page }) => {
+  await page.goto(SHORT_ROUND);
+  await playButton(page).click();
+  await endRoundSoon(page);
+  await expect(againButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => phase(page)).toBe('playing');
+});
+
+test('ljudknappen finns på båda skärmarna och delar läge', async ({ page }) => {
+  await page.goto(SHORT_ROUND);
+  await page.getByRole('button', { name: 'Ljud: på' }).click();
+  await expect(page.getByRole('button', { name: 'Ljud: av' })).toBeVisible();
+
+  await playButton(page).click();
+  await endRoundSoon(page);
+  await expect(againButton(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Ljud: av' }).click();
+  await expect(page.getByRole('button', { name: 'Ljud: på' })).toBeVisible();
+  // Ljudknappen startar ingen runda.
+  expect(await phase(page)).toBe('lost');
+});
+
+test.describe('när 3D-grafiken inte går att starta', () => {
+  const MESSAGE = 'Din webbläsare kan tyvärr inte visa 3D-grafik';
+
+  test('utan WebGL 2 visas ett meddelande i stället för spelet', async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      const fake = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        // WebGL 1 finns kvar, men det räcker inte för Three.js.
+        return type === 'webgl2' ? null : Reflect.apply(real, this, [type, ...rest]);
+      };
+      HTMLCanvasElement.prototype.getContext = fake as typeof real;
+    });
+    await page.goto('/?seed=1');
+    await expect(page.getByText(MESSAGE)).toBeVisible();
+    await expect(playButton(page)).toHaveCount(0);
+  });
+
+  test('går starten sönder visas samma meddelande, inte en tom sida', async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      let calls = 0;
+      const fake = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+        // Första frågan (kontrollen) får ja, men sedan går det inte att skapa någon 3D-yta.
+        if (type.startsWith('webgl') && calls++ > 0) return null;
+        return Reflect.apply(real, this, [type, ...rest]);
+      };
+      HTMLCanvasElement.prototype.getContext = fake as typeof real;
+    });
+    await page.goto('/?seed=1');
+    await expect(page.getByText(MESSAGE)).toBeVisible();
+    await expect(playButton(page)).toHaveCount(0);
+  });
+});
+
+test.describe('stående mobil med pekskärm', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  type Box = { x: number; y: number; width: number; height: number };
+
+  async function box(locator: Locator): Promise<Box> {
+    const result = await locator.boundingBox();
+    if (!result) throw new Error('elementet syns inte');
+    return result;
+  }
+
+  const overlaps = (a: Box, b: Box): boolean =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  test('menyns kort ryms på skärmen', async ({ page }) => {
+    await page.goto('/?seed=1');
+    const card = await box(page.locator('.screen-card').first());
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.y).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(390);
+    expect(card.y + card.height).toBeLessThanOrEqual(844);
+    // Inget i kortet sticker ut åt sidan.
+    const play = await box(playButton(page));
+    expect(play.x).toBeGreaterThanOrEqual(card.x);
+    expect(play.x + play.width).toBeLessThanOrEqual(card.x + card.width);
+  });
+
+  test('handlingsrutan ligger inte ovanpå spaken eller GÖR-knappen', async ({ page }) => {
+    await page.goto('/?seed=1');
+    await playButton(page).tap();
+
+    // Spelaren startar vid sin plats, så "Ta av utrustningen" går att göra direkt.
+    const prompt = page.locator('.hud-prompt');
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toContainText('Ta av utrustningen');
+    await expect(page.locator('.touch-stick')).toBeVisible();
+    await expect(page.locator('.touch-action')).toBeVisible();
+
+    const promptBox = await box(prompt);
+    expect(overlaps(promptBox, await box(page.locator('.touch-stick')))).toBe(false);
+    expect(overlaps(promptBox, await box(page.locator('.touch-action')))).toBe(false);
+    expect(promptBox.x).toBeGreaterThanOrEqual(0);
+    expect(promptBox.x + promptBox.width).toBeLessThanOrEqual(390);
+  });
+
+  test('ett finger på GÖR-knappen ger framsteg på första uppgiften', async ({ page }) => {
+    await page.goto('/?seed=1');
+    await playButton(page).tap();
+    await expect(page.locator('.hud-prompt')).toBeVisible();
+
+    // Playwrights tap släpper direkt. Här måste fingret ligga kvar, så touchhändelserna
+    // skickas via Chromiums felsökningsprotokoll.
+    const button = await box(page.locator('.touch-action'));
+    const finger = { id: 1, x: button.x + button.width / 2, y: button.y + button.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+
+    await expect(page.locator('.touch-action')).toHaveClass(/is-down/);
+    await expect.poll(async () => (await game(page)).action.progress).toBeGreaterThan(0.3);
+    expect((await game(page)).action.label).toBe('Ta av utrustningen');
+
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('.touch-action')).not.toHaveClass(/is-down/);
+    await expect.poll(async () => (await game(page)).action.progress).toBe(0);
+  });
+
+  test('Spela igen går att trycka på medan en tumme ligger kvar på spaken', async ({ page }) => {
+    await page.goto(SHORT_ROUND);
+    await playButton(page).tap();
+
+    const stick = await box(page.locator('.touch-stick'));
+    const thumb = { id: 1, x: stick.x + stick.width / 2 + 30, y: stick.y + stick.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+    await expect.poll(async () => (await game(page)).player.pos.x).toBeGreaterThan(0.3);
+
+    await endRoundSoon(page);
+    await expect(againButton(page)).toBeVisible();
+    await expect(page.locator('.touch-stick')).toBeHidden();
+
+    // Tummen ligger kvar. Ett andra finger trycker på knappen: det ger inget klick i webbläsaren.
+    const again = await box(againButton(page));
+    const finger = { id: 2, x: again.x + again.width / 2, y: again.y + again.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb, finger] });
+    // touchEnd lyfter de fingrar som räknas upp.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [finger] });
+
+    await expect.poll(() => phase(page)).toBe('playing');
+    await expect(againButton(page)).toBeHidden();
+    // Den nya rundan börjar med spaken i vila, fast tummen aldrig lyftes.
+    const state = await game(page);
+    expect(state.timeLeft).toBeGreaterThan(9);
+    expect(state.player.pos.x).toBe(0);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  });
 });
