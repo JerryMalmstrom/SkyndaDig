@@ -198,6 +198,54 @@ describe('Game: uppgifter', () => {
     expect(t.dry).toBe(true);
   });
 
+  it('det går inte att vinna utan att stå vid dörren', () => {
+    const game = calmGame();
+    const s = game.state;
+    doneUntilDressed(game);
+    s.player.pos = { ...SPOT };
+    idle(game, 1);
+    expect(s.phase).toBe('playing');
+    expect(s.tasks.exit).toBe(false);
+
+    s.player.pos = { x: DOOR.x + CONFIG.player.exitRange + 0.1, z: DOOR.z };
+    idle(game, 0.5);
+    expect(s.phase).toBe('playing');
+
+    s.player.pos = { x: DOOR.x + CONFIG.player.exitRange - 0.1, z: DOOR.z };
+    game.update(DT, NO_INPUT);
+    expect(s.phase).toBe('won');
+    expect(s.tasks.exit).toBe(true);
+  });
+
+  it('den som blir påkommen får börja om med det hen höll på med', () => {
+    const game = calmGame();
+    const s = game.state;
+    hold(game, 2);
+    expect(s.action.progress).toBeGreaterThan(1.9);
+
+    // Föräldern står plötsligt i dörren och ser spelaren.
+    s.parent.phase = 'watching';
+    s.parent.phaseLeft = CONFIG.parent.stay;
+    game.update(DT, { moveX: 0, moveZ: 0, action: true });
+    expect(s.player.stunLeft).toBeGreaterThan(0);
+    expect(s.action.key).toBeNull();
+    expect(s.action.progress).toBe(0);
+
+    // Knappen hålls in hela tiden, men inget händer förrän föräldern har pratat klart.
+    hold(game, CONFIG.parent.stun - 0.5);
+    expect(s.player.stunLeft).toBeGreaterThan(0);
+    expect(s.action.progress).toBe(0);
+
+    hold(game, 1);
+    expect(s.player.stunLeft).toBe(0);
+    expect(s.action.progress).toBeGreaterThan(0);
+    expect(s.action.progress).toBeLessThan(1);
+    expect(s.tasks.undress).toBe(false);
+
+    hold(game, CONFIG.tasks.undress);
+    expect(s.tasks.undress).toBe(true);
+  });
+
   it('det går inte att vinna utan väska och klubba', () => {
     const game = calmGame();
     game.state.player.pos = { ...DOOR };
@@ -291,6 +339,24 @@ describe('Game: föräldern', () => {
     expect(events.some((e) => e.type === 'caught' && e.by === 'parent')).toBe(true);
     expect(s.parentCaught).toBe(1);
     expect(s.player.stunKind).toBe('talk');
+  });
+
+  it('tar inte spelaren under knackvarningen, först när hen står i dörren', () => {
+    const game = calmGame();
+    const s = game.state;
+    s.parent.schedule = [0.5];
+    s.player.pos = { x: 0, z: 0 };
+
+    const early = idle(game, 0.5 + CONFIG.parent.warning - 0.3);
+    expect(early).toContainEqual({ type: 'parentKnock' });
+    expect(early.some((e) => e.type === 'caught')).toBe(false);
+    expect(s.parent.phase).toBe('warning');
+    expect(s.parentCaught).toBe(0);
+    expect(s.player.stunLeft).toBe(0);
+
+    const late = idle(game, 0.5);
+    expect(late.some((e) => e.type === 'caught' && e.by === 'parent')).toBe(true);
+    expect(s.parentCaught).toBe(1);
   });
 
   it('ser inte spelaren i duschdelen', () => {
@@ -387,6 +453,27 @@ describe('Game: duscharna', () => {
     expect(s.showers.booths[1].occupant).toBe('player');
     expect(s.action.progress).toBeGreaterThan(before + 0.9);
     expect(findAction(s)).toMatchObject({ kind: 'task', task: 'shower', booth: 1 });
+  });
+
+  it('lagkamraterna duschar klart och tar lediga bås medan rundan pågår', () => {
+    const game = calmGame();
+    const s = game.state;
+    s.showers.booths[0].occupant = 'npc';
+    s.showers.booths[0].busyLeft = 1;
+    s.showers.booths[1].takeIn = 2;
+
+    idle(game, 0.5);
+    expect(s.showers.booths[0].occupant).toBe('npc');
+    expect(isBoothFree(s.showers, 1)).toBe(true);
+
+    idle(game, 1);
+    expect(isBoothFree(s.showers, 0)).toBe(true);
+    expect(isBoothFree(s.showers, 1)).toBe(true);
+
+    idle(game, 1);
+    expect(s.showers.booths[1].occupant).toBe('npc');
+    expect(s.showers.booths[1].busyLeft).toBeGreaterThan(0);
+    expect(isBoothFree(s.showers, 2)).toBe(true);
   });
 
   it('det går inte att duscha innan trunken är packad', () => {

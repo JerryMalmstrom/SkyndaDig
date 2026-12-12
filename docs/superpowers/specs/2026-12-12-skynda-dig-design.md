@@ -54,6 +54,10 @@ Detta är ett krav, inte en stilfråga:
 Uppgifterna görs i ordning. En uppgift utförs genom att stå vid rätt plats och hålla in
 handlingsknappen tills förloppsringen är full. Släpper man knappen nollställs förloppet.
 
+Två saker är avsiktliga. En handling fortsätter så länge man håller in knappen och är inom
+räckhåll, även om man rör sig lite. Att bli påkommen av föräldern eller den pratglada
+lagkamraten avbryter pågående handling, och den börjar om från början.
+
 | # | Uppgift | Plats | Tid | Villkor |
 |---|---|---|---|---|
 | 1 | Ta av utrustningen | Egen plats på bänken | 4 s | – |
@@ -97,6 +101,8 @@ balanseringen kan justeras utan att röra logiken.
 
 Alla hinder styrs av en slumpgenerator med frö (seed). Samma frö ger samma runda, vilket gör
 hindren testbara. Fröet kan anges med `?seed=123` i adressen, annars slumpas det.
+Det är avsiktligt att duschens slump inte beror på bildfrekvensen, så att samma frö ger
+samma hinder på alla skärmar.
 
 ### 5.1 Fulla duschar
 

@@ -113,6 +113,14 @@ describe('parent', () => {
     expect(s.phase).toBe('away');
   });
 
+  it('fångar ingen under knackvarningen, hur synlig spelaren än är', () => {
+    const s = parentWith([1]);
+    const events = run(s, 0, 1 + CONFIG.parent.warning - 0.3, VISIBLE);
+    expect(events).toEqual([{ type: 'knock' }]);
+    expect(s.phase).toBe('warning');
+    expect(parentBlocksDoor(s)).toBe(false);
+  });
+
   it('fångar en spelare som syns och går sedan', () => {
     const s = parentWith([1]);
     const events = run(s, 0, 4, VISIBLE);
