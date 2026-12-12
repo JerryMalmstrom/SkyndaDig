@@ -136,7 +136,7 @@ describe('GameView', () => {
     const puddleResources = (): Set<unknown> => {
       const found = new Set<unknown>();
       scene.traverse((object) => {
-        if (object instanceof THREE.Mesh && object.geometry instanceof THREE.CircleGeometry) {
+        if (object instanceof THREE.Mesh && object.name === 'pöl') {
           found.add(object.geometry);
           found.add(object.material);
         }
